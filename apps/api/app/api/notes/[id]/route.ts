@@ -27,7 +27,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const profileId = await getProfileId(user.id);
     const { id } = await params;
 
-    const { data, error } = await admin.from('workspace_notes').select('*').eq('id', id).eq('user_id', profileId).maybeSingle();
+    const { data, error } = await admin.from('notes').select('*').eq('id', id).eq('user_id', profileId).maybeSingle();
     if (error) throw error;
     if (!data) throw new ApiError(404, 'NOT_FOUND', 'Note not found');
 
@@ -53,7 +53,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (parsed.data.isArchived !== undefined) patch.is_archived = parsed.data.isArchived;
 
     const { data, error } = await admin
-      .from('workspace_notes')
+      .from('notes')
       .update(patch)
       .eq('id', id)
       .eq('user_id', profileId)
@@ -74,7 +74,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
     const profileId = await getProfileId(user.id);
     const { id } = await params;
 
-    const { error, count } = await admin.from('workspace_notes').delete({ count: 'exact' }).eq('id', id).eq('user_id', profileId);
+    const { error, count } = await admin.from('notes').delete({ count: 'exact' }).eq('id', id).eq('user_id', profileId);
     if (error) throw error;
     if (!count) throw new ApiError(404, 'NOT_FOUND', 'Note not found');
 

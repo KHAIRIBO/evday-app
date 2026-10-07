@@ -1,9 +1,9 @@
 import { CreateNoteInput, NoteRecord } from '@workspace/shared/schema';
 import { NextRequest, NextResponse } from 'next/server';
 
+import { logActivity } from '@/lib/activity';
 import { requireUser } from '@/lib/auth';
 import { errorResponse, validationError } from '@/lib/errors';
-import { logActivity } from '@/lib/activity';
 import { getProfileId } from '@/lib/profile';
 import { admin } from '@/lib/supabase-admin';
 
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     const limit = Number(req.nextUrl.searchParams.get('limit') ?? 30);
 
     let q = admin
-      .from('workspace_notes')
+      .from('notes')
       .select('*')
       .eq('user_id', profileId)
       .eq('is_archived', false)
@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) return validationError(parsed.error);
 
     const { data, error } = await admin
-      .from('workspace_notes')
+      .from('notes')
       .insert({
         user_id: profileId,
         title: parsed.data.title,

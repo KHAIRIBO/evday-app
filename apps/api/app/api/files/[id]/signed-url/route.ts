@@ -15,7 +15,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const { id } = await params;
 
     const { data: file, error } = await admin
-      .from('workspace_files')
+      .from('files')
       .select('storage_path')
       .eq('id', id)
       .eq('user_id', profileId)

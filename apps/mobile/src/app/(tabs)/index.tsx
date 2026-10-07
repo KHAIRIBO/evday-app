@@ -9,27 +9,27 @@ import { activityApi } from '@/api/activity';
 import { analyticsApi, type AnalyticsPeriod } from '@/api/analytics';
 import { ocrApi } from '@/api/ocr';
 import {
-  IconBell,
-  IconBot,
-  IconCamera,
-  IconDatabase,
-  IconFileText,
-  IconImage,
-  IconMic,
-  IconPencil,
-  IconScan,
-  IconSearch,
-  IconUpload,
-  IconUser,
+    IconBell,
+    IconBot,
+    IconCamera,
+    IconDatabase,
+    IconFileText,
+    IconImage,
+    IconMic,
+    IconPencil,
+    IconScan,
+    IconSearch,
+    IconUpload,
+    IconUser,
 } from '@/components/icon';
 import { IconButton } from '@/components/ui/icon-button';
 import { ListItem } from '@/components/ui/list-item';
 import { Panel } from '@/components/ui/panel';
-import { WeatherCard } from '@/components/weather-card';
 import { QuickAction } from '@/components/ui/quick-action';
 import { SectionHeader } from '@/components/ui/section-header';
 import { SegmentedControl } from '@/components/ui/segmented';
 import { StatCard } from '@/components/ui/stat-card';
+import { WeatherCard } from '@/components/weather-card';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { captureFromCamera, pickDocument, pickFromLibrary, saveToDeviceLibrary, useUploadMutation } from '@/features/upload';
 import type { ActivityLogRecordT } from '@workspace/shared/schema';
@@ -111,7 +111,7 @@ export default function HomeScreen() {
       // not just upload it into the app. A denied/failed gallery write
       // shouldn't surface as an upload failure — the file already
       // uploaded fine either way.
-      void saveToDeviceLibrary(asset.uri);
+      void saveToDeviceLibrary(asset.uri, asset.name);
     } catch (e) {
       Alert.alert('Camera', e instanceof Error ? e.message : 'Could not capture photo');
     }

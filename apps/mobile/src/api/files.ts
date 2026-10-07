@@ -3,6 +3,7 @@
 // functions used below now live under the /legacy compatibility entry
 // point instead.
 import * as FileSystem from 'expo-file-system/legacy';
+import { Platform } from 'react-native';
 
 import type { CreateFileInputT, FileRecordT, UpdateFileInputT } from '@workspace/shared/schema';
 
@@ -45,6 +46,23 @@ export async function uploadFile(
   folderId: string | null,
   onProgress?: (progress: number) => void,
 ): Promise<FileRecordT> {
+  if (Platform.OS === 'web') {
+    const blob = await fetch(uri).then((response) => {
+      if (!response.ok) throw new Error(`Could not read file (status ${response.status})`);
+      return response.blob();
+    });
+    const size = blob.size;
+    const { uploadUrl, storagePath } = await filesApi.uploadUrl({ name, mimeType, size });
+    const result = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': mimeType },
+      body: blob,
+    });
+    if (!result.ok) throw new Error(`Upload failed (status ${result.status})`);
+    onProgress?.(1);
+    return filesApi.create({ name, mimeType, size, folderId, storagePath });
+  }
+
   const info = await FileSystem.getInfoAsync(uri);
   const size = info.exists ? (info.size ?? 0) : 0;
 

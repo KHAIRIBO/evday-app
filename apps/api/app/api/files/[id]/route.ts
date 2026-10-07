@@ -32,7 +32,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const { id } = await params;
 
     const { data, error } = await admin
-      .from('workspace_files')
+      .from('files')
       .select('*')
       .eq('id', id)
       .eq('user_id', profileId)
@@ -60,7 +60,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (parsed.data.isFavorite !== undefined) patch.is_favorite = parsed.data.isFavorite;
 
     const { data, error } = await admin
-      .from('workspace_files')
+      .from('files')
       .update(patch)
       .eq('id', id)
       .eq('user_id', profileId)
@@ -84,7 +84,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
     // Soft delete — matches the GET /api/files is_deleted filter and gives
     // the mobile app's "trash" concept somewhere to read from later.
     const { data, error } = await admin
-      .from('workspace_files')
+      .from('files')
       .update({ is_deleted: true, deleted_at: new Date().toISOString() })
       .eq('id', id)
       .eq('user_id', profileId)

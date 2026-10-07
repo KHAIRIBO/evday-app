@@ -2,8 +2,8 @@ import { ApiError } from './errors';
 import { admin } from './supabase-admin';
 
 /**
- * Every user_id FK in the product schema (folders, workspace_files,
- * workspace_notes, ...) points at profiles.id, not auth.users.id — but
+ * Every user_id FK in the product schema (folders, files, notes, ...) points
+ * at profiles.id, not auth.users.id — but
  * requireUser(req) returns the JWT's `sub`, which is auth.users.id. Every
  * data route needs this to go from one to the other.
  */

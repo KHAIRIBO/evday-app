@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) return validationError(parsed.error);
 
     const { data, error } = await admin
-      .from('workspace_files')
+      .from('files')
       .insert({
         user_id: profileId,
         name: parsed.data.name,
@@ -79,7 +79,7 @@ export async function GET(req: NextRequest) {
     }
 
     let q = admin
-      .from('workspace_files')
+      .from('files')
       .select('*')
       .eq('user_id', profileId)
       .eq('is_deleted', false)

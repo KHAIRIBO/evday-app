@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
     const user = await requireUser(req);
     const period = req.nextUrl.searchParams.get('period') ?? 'week';
     // user_analytics_summary resolves profiles.id from auth.users.id
-    // itself (supabase/migrations/20260815000200_analytics.sql) — no need
+    // itself (supabase/migrations/20260815120200_analytics.sql) — no need
     // for getProfileId here.
     const { data, error } = await admin.rpc('user_analytics_summary', {
       p_user: user.id,

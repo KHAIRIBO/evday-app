@@ -1,6 +1,7 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Platform } from 'react-native';
 
 import { uploadFile } from '@/api/files';
 
@@ -34,7 +35,19 @@ function nameFor(asset: { fileName?: string | null; mimeType?: string }, prefix:
  * platform, not just web, since that scan loads every screen's imports
  * eagerly. Same reason login.tsx dynamic-imports expo-local-authentication.
  */
-export async function saveToDeviceLibrary(uri: string): Promise<boolean> {
+export async function saveToDeviceLibrary(uri: string, name = `photo-${Date.now()}.jpg`): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    try {
+      const link = document.createElement('a');
+      link.href = uri;
+      link.download = name;
+      link.click();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   try {
     const MediaLibrary = await import('expo-media-library');
     // Positional boolean, not { writeOnly: true } — confirmed against the
@@ -50,6 +63,10 @@ export async function saveToDeviceLibrary(uri: string): Promise<boolean> {
 
 /** Camera quick action — real device camera, not a placeholder. */
 export async function captureFromCamera(): Promise<PickedAsset | null> {
+  if (Platform.OS === 'web') {
+    return captureFromWebCamera();
+  }
+
   const perm = await ImagePicker.requestCameraPermissionsAsync();
   if (!perm.granted) throw new Error('Camera permission denied');
 
@@ -62,6 +79,45 @@ export async function captureFromCamera(): Promise<PickedAsset | null> {
     name: nameFor(asset, 'photo'),
     mimeType: asset.mimeType ?? 'image/jpeg',
   };
+}
+
+function captureFromWebCamera(): Promise<PickedAsset | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.capture = 'environment';
+    input.style.display = 'none';
+    document.body.appendChild(input);
+
+    const cleanup = () => {
+      input.remove();
+      input.removeEventListener('change', onChange);
+      input.removeEventListener('cancel', onCancel);
+    };
+    const onCancel = () => {
+      cleanup();
+      resolve(null);
+    };
+    const onChange = () => {
+      const file = input.files?.[0];
+      cleanup();
+      if (!file) {
+        resolve(null);
+        return;
+      }
+
+      resolve({
+        uri: URL.createObjectURL(file),
+        name: file.name || `photo-${Date.now()}.jpg`,
+        mimeType: file.type || 'image/jpeg',
+      });
+    };
+
+    input.addEventListener('change', onChange, { once: true });
+    input.addEventListener('cancel', onCancel, { once: true });
+    input.click();
+  });
 }
 
 /** Photos/Media quick action — real device photo library, images and videos, not just the camera. */

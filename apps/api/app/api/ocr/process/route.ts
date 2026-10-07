@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) return validationError(parsed.error);
 
     const { data: file, error } = await admin
-      .from('workspace_files')
+      .from('files')
       .select('id, storage_path, mime_type')
       .eq('id', parsed.data.fileId)
       .eq('user_id', profileId)

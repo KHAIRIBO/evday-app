@@ -64,13 +64,42 @@ A personal workspace app — files, notes, an AI assistant, and a calculator in 
 |---|---|
 | Mobile | [Expo](https://expo.dev) (SDK 57) / React Native, Expo Router, React Query, Zustand |
 | Backend | [Next.js](https://nextjs.org) (App Router, Route Handlers) |
-| Database & Storage | [Supabase](https://supabase.com) (Postgres, Storage, Row Level Security) |
+| Database, Auth & Storage | [Supabase](https://supabase.com) (PostgreSQL, Auth, Storage, RLS) |
 | Validation | [Zod](https://zod.dev) — one shared schema package used by both the API and the mobile client |
 | Auth | Custom passwordless email-code flow + JWT (`jose`) — not Supabase Auth sessions |
 | AI | Anthropic Claude / OpenRouter / self-hosted OpenAI-compatible gateway (pluggable) |
 | Email | Nodemailer (SMTP) or Resend |
 | Rate limiting & caching | Upstash Redis |
 | Package manager | pnpm workspaces |
+
+## Architecture
+
+Khairibo uses Supabase as its only database and backend storage platform:
+
+```text
+Expo mobile app
+  │ HTTPS + application JWT
+  ▼
+Next.js API (/api)
+  │ server-side Supabase client
+  ▼
+Supabase
+  ├── PostgreSQL (application data)
+  ├── Auth (auth.users)
+  ├── Storage (private files and thumbnails buckets)
+  └── Row Level Security
+```
+
+The mobile app never receives the Supabase server key. It communicates with
+the Next.js API, which verifies the application JWT with `requireUser()` and
+performs explicit ownership checks before reading or mutating user data.
+
+Supabase PostgreSQL stores `profiles`, `folders`, `files`, `file_versions`,
+`notes`, `note_attachments`, `ai_conversations`, `ai_messages`,
+`ai_attachments`, `ocr_results`, `favorites`, `trash`, `integrations`,
+`google_drive_accounts`, and `activity_logs`. `profiles.user_id` references
+`auth.users(id)`. Supabase Storage provides the private `files` and
+`thumbnails` buckets.
 
 ## Monorepo structure
 
@@ -85,8 +114,8 @@ khairibo/
 │   └── api/              # Next.js backend
 │       ├── app/api/      # Route handlers (REST-ish JSON API)
 │       ├── lib/           # Auth, email, rate limiting, Supabase admin client
-│       ├── providers/     # Pluggable AI and storage provider implementations
-│       └── supabase/      # SQL migrations, local Supabase CLI config
+│       └── providers/     # AI and Supabase Storage providers
+├── supabase/              # Supabase schema migrations and local CLI config
 └── packages/
     └── shared/            # Zod schemas + types shared by both apps
 ```
@@ -112,13 +141,12 @@ pnpm install
 ### 2. Set up Supabase
 
 1. Create a new project at [supabase.com](https://supabase.com/dashboard).
-2. Apply the SQL migrations in [`apps/api/supabase/migrations`](apps/api/supabase/migrations) to your project, in order — either via the Supabase SQL editor (paste each file's contents and run it), or with the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started):
+2. Apply the SQL migrations in [`supabase/migrations`](supabase/migrations) to your project, in order — either via the Supabase SQL editor (paste each file's contents and run it), or with the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started):
    ```bash
-   cd apps/api
    supabase link --project-ref <your-project-ref>
    supabase db push
    ```
-3. From your project's **Settings → API**, copy the **Project URL** and the **`service_role`** key (not the `anon`/publishable key — the API needs the elevated key since it enforces authorization in application code, not via the client's RLS context). You'll need these in the next step.
+3. From your project's **Settings → API**, copy the **Project URL** and the server secret key (not the publishable key). The API needs the elevated key because it enforces authorization in application code, while RLS remains defense in depth.
 
 ### 3. Configure environment variables
 
@@ -161,7 +189,7 @@ Full, commented references live in [`apps/api/.env.example`](apps/api/.env.examp
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Yes | Database & storage access |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server-side Supabase PostgreSQL, Auth, and Storage access |
 | `JWT_SECRET` | Yes | Signs this app's own session tokens |
 | `AI_PROVIDER` + one of `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` / `OMNIROUTE_*` | For AI chat | Picks and configures the AI backend |
 | `ANTHROPIC_API_KEY` | For document scan (OCR) | Used independently of `AI_PROVIDER` |

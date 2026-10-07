@@ -19,13 +19,13 @@ const MAX_CONTEXT_CHARS = 8000;
  * the AI provider. Only attachments the requesting user actually owns are
  * included — an attachment id for someone else's file is silently
  * dropped, not an error, since it just means less context, not a security
- * hole (workspace_files is still scoped by user_id in the query below).
+ * hole (files is still scoped by user_id in the query below).
  */
 export async function gatherContext(profileId: string, attachments?: string[]): Promise<string | undefined> {
   if (!attachments?.length) return undefined;
 
   const { data: files, error } = await admin
-    .from('workspace_files')
+    .from('files')
     .select('id, name, ocr_results(extracted_text)')
     .in('id', attachments)
     .eq('user_id', profileId);
