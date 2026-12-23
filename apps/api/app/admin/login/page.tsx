@@ -24,10 +24,11 @@ export default async function LoginPage() {
         <section className="problem">
           <h2>Nobody is the admin yet</h2>
           <p>
-            Add your email address to <code>apps/api/.env</code> and restart the server:
+            Stop the server and run <code>pnpm db:setup</code> in the project folder. It connects the database and asks for your email address. Then start the server
+            again.
           </p>
           <p>
-            <code>ADMIN_EMAILS=you@example.com</code>
+            Or add it yourself, in <code>apps/api/.env</code>: <code>ADMIN_EMAILS=you@example.com</code>
           </p>
         </section>
       ) : problem ? (

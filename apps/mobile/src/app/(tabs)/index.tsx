@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { activityApi } from '@/api/activity';
 import { analyticsApi, type AnalyticsPeriod } from '@/api/analytics';
 import { ocrApi } from '@/api/ocr';
+import { Announcement } from '@/components/announcement';
 import {
     IconBot,
     IconCamera,
@@ -46,6 +47,7 @@ import {
   useUploadMutation,
   type PickedAsset,
 } from '@/features/upload';
+import { useControls } from '@/stores/controls';
 import type { ActivityLogRecordT, FileRecordT } from '@workspace/shared/schema';
 
 const PERIODS: { label: string; value: AnalyticsPeriod }[] = [
@@ -102,6 +104,7 @@ export default function HomeScreen() {
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(recorder);
   const [scanning, setScanning] = useState(false);
+  const scanOn = useControls((s) => s.scanOn);
   const [creatingNote, setCreatingNote] = useState(false);
 
   const analytics = useQuery({
@@ -274,6 +277,7 @@ export default function HomeScreen() {
             tintColor={Colors.lime}
           />
         }>
+        <Announcement />
         <WeatherCard />
 
         <View>
@@ -287,7 +291,7 @@ export default function HomeScreen() {
               label={recorderState.isRecording ? 'Stop' : 'Record'}
               onPress={handleAudio}
             />
-            <QuickAction icon={<IconScan />} label={scanning ? 'Scanning…' : 'Scan'} onPress={handleScan} />
+            {scanOn && <QuickAction icon={<IconScan />} label={scanning ? 'Scanning…' : 'Scan'} onPress={handleScan} />}
             <QuickAction icon={<IconPencil size={19} />} label="New note" onPress={() => createNote('Untitled Note')} />
           </View>
           {recorderState.isRecording && <Text style={styles.recordingText}>Recording. Tap Stop to save it to your files.</Text>}

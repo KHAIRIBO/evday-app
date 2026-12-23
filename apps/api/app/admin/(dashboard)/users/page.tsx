@@ -87,8 +87,8 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   </span>
                   {u.blocked_at && <span className="tag">Blocked</span>}
                   <span className="when">
-                    <span>Joined {ago(u.created_at).toLowerCase()}</span>
-                    <span>{u.last_seen_at ? `Seen ${ago(u.last_seen_at).toLowerCase()}` : 'Not seen yet'}</span>
+                    <span>Joined {ago(u.created_at)}</span>
+                    <span>{u.last_seen_at ? `Seen ${ago(u.last_seen_at)}` : 'Not seen yet'}</span>
                   </span>
                   <StorageMeter used={u.storage_used} limit={u.storage_quota} />
                 </Link>

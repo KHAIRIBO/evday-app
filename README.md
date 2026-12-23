@@ -1,6 +1,6 @@
 # khairibo
 
-A personal workspace app — files, notes, an AI assistant, and a calculator in one place. Built as an Expo (React Native) mobile app backed by a Next.js API and Supabase (Postgres + Storage).
+A personal workspace app — files, notes, an AI assistant, and a calculator in one place. Built as an Expo (React Native) mobile app backed by a Next.js API and Supabase (Postgres + Storage). The same server also holds the app's website, where people download the APK, and an admin dashboard to control the app and its users.
 
 > **Status:** active development. Auth, files, notes, the AI assistant, weather, and analytics are wired to a real backend and database — no mock data. Document scanning is real OCR text-extraction (not edge-detection/perspective correction — see [Known limitations](#known-limitations)), and Google Drive integration has its database schema in place but no working sync yet.
 
@@ -16,10 +16,12 @@ A personal workspace app — files, notes, an AI assistant, and a calculator in 
 - [Prerequisites](#prerequisites)
 - [Getting started](#getting-started)
   - [1. Clone and install](#1-clone-and-install)
-  - [2. Set up Supabase](#2-set-up-supabase)
-  - [3. Configure environment variables](#3-configure-environment-variables)
-  - [4. Run the API](#4-run-the-api)
+  - [2. Configure environment variables](#2-configure-environment-variables)
+  - [3. Set up the database](#3-set-up-the-database)
+  - [4. Run the server](#4-run-the-server)
   - [5. Run the mobile app](#5-run-the-mobile-app)
+- [Website](#website)
+- [Admin dashboard](#admin-dashboard)
 - [Environment variables](#environment-variables)
 - [Available scripts](#available-scripts)
 - [API reference](#api-reference)
@@ -55,6 +57,10 @@ A personal workspace app — files, notes, an AI assistant, and a calculator in 
 
 **Profile**
 - Editable display name, real storage usage, change passcode, sign out (revokes the session server-side).
+
+**Website and admin dashboard**
+- A [website](#website) with the APK to download and a QR code that opens it on a phone.
+- A [dashboard](#admin-dashboard) for the owner: users, storage limits, sign-ups, maintenance mode, announcements, features on and off. The app on every phone follows it within a minute.
 
 ---
 
@@ -98,8 +104,9 @@ Supabase PostgreSQL stores `profiles`, `folders`, `files`, `file_versions`,
 `notes`, `note_attachments`, `ai_conversations`, `ai_messages`,
 `ai_attachments`, `ocr_results`, `favorites`, `trash`, `integrations`,
 `google_drive_accounts`, and `activity_logs`. `profiles.user_id` references
-`auth.users(id)`. Supabase Storage provides the private `files` and
-`thumbnails` buckets.
+`auth.users(id)`. `app_settings` holds what the owner sets in the dashboard and
+`admin_log` what was changed there and by whom. Supabase Storage provides the
+private `files` and `thumbnails` buckets.
 
 ## Monorepo structure
 
@@ -112,7 +119,11 @@ khairibo/
 │   │   ├── src/features/# Camera, upload, recording, file actions, etc.
 │   │   └── src/stores/  # Zustand session store
 │   └── api/              # Next.js backend
+│       ├── app/page.tsx  # The website
+│       ├── app/admin/    # The admin dashboard
 │       ├── app/api/      # Route handlers (REST-ish JSON API)
+│       ├── public/       # khairibo.apk, the file the website offers
+│       ├── scripts/      # pnpm db:setup
 │       ├── lib/           # Auth, email, rate limiting, Supabase admin client
 │       └── providers/     # AI and Supabase Storage providers
 ├── supabase/              # Supabase schema migrations and local CLI config
@@ -138,17 +149,7 @@ cd evday-app
 pnpm install
 ```
 
-### 2. Set up Supabase
-
-1. Create a new project at [supabase.com](https://supabase.com/dashboard).
-2. Apply the SQL migrations in [`supabase/migrations`](supabase/migrations) to your project, in order — either via the Supabase SQL editor (paste each file's contents and run it), or with the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started):
-   ```bash
-   supabase link --project-ref <your-project-ref>
-   supabase db push
-   ```
-3. From your project's **Settings → API**, copy the **Project URL** and the server secret key (not the publishable key). The API needs the elevated key because it enforces authorization in application code, while RLS remains defense in depth.
-
-### 3. Configure environment variables
+### 2. Configure environment variables
 
 Each app has its own `.env.example` — copy it to `.env` and fill in real values. **Never commit `.env` files** (see [Security](#security)).
 
@@ -157,19 +158,45 @@ cp apps/api/.env.example apps/api/.env
 cp apps/mobile/.env.example apps/mobile/.env
 ```
 
-At minimum, fill in `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `JWT_SECRET` in `apps/api/.env` — everything else (AI provider, email, weather) is optional and degrades gracefully. See [Environment variables](#environment-variables) for the full reference.
+Leave the Supabase values, `JWT_SECRET` and `ADMIN_EMAILS` in `apps/api/.env` empty: the next step fills them in. Everything else (AI provider, email, weather) is optional and degrades gracefully. See [Environment variables](#environment-variables) for the full reference.
 
-### 4. Run the API
+### 3. Set up the database
+
+```bash
+pnpm db:setup
+```
+
+It asks for a Supabase [access token](https://supabase.com/dashboard/account/tokens), which it doesn't save, and then:
+
+1. finds the project in `apps/api/.env`, or lets you choose or create one, and wakes it if it's paused;
+2. runs the files in [`supabase/migrations`](supabase/migrations) that the project doesn't have yet;
+3. writes the project's address, a server key, `JWT_SECRET` and `ADMIN_EMAILS` into `apps/api/.env`. Other lines stay as they are, and a value it replaces is kept as a comment.
+
+Run it again after pulling new migrations. What is already there stays as it is.
+
+<details>
+<summary>By hand instead</summary>
+
+1. Create a project at [supabase.com](https://supabase.com/dashboard).
+2. Open its SQL editor and run the contents of each file in [`supabase/migrations`](supabase/migrations), in order.
+3. Under **Settings → API Keys**, copy a secret key (not the publishable key) into `SUPABASE_SECRET_KEY`, and the project's URL into `SUPABASE_URL`. The API needs the elevated key because it enforces authorization in application code, while RLS remains defense in depth.
+4. Fill in `JWT_SECRET` with a long random value and `ADMIN_EMAILS` with your address.
+
+</details>
+
+### 4. Run the server
 
 ```bash
 pnpm api
 ```
 
-This starts the Next.js dev server on `http://localhost:3000`. Confirm it's up:
+| Address | What it is |
+|---|---|
+| `http://localhost:3000` | The website |
+| `http://localhost:3000/admin` | The dashboard |
+| `http://localhost:3000/api/health` | Answers when the server is up |
 
-```bash
-curl http://localhost:3000/api/health
-```
+Phones on the same Wi-Fi use the computer's address instead of `localhost`, for example `http://192.168.1.20:3000`.
 
 ### 5. Run the mobile app
 
@@ -179,9 +206,29 @@ pnpm mobile
 
 Scan the QR code with Expo Go (Android) or the Camera app (iOS), or press `a` / `i` in the terminal for an emulator/simulator.
 
-> **“The server can’t reach its database”?** Supabase pauses free projects after a week without use. Open the [dashboard](https://supabase.com/dashboard), choose the project and press **Resume project**.
+> **“The server can’t reach its database”?** Supabase [pauses free projects](https://supabase.com/docs/guides/platform/free-project-pausing) after a week without use. Run `pnpm db:setup` to wake it, or open the [dashboard](https://supabase.com/dashboard), choose the project and press **Resume project**. This works for up to [one year](https://supabase.com/docs/guides/troubleshooting/restore-project-after-90-days-pause) after the pause.
 
 > **Testing on a physical device?** Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to your computer's **LAN IP**, not `localhost` — on a real device, `localhost` refers to the phone itself, which has nothing listening on port 3000. Find your IP with `ipconfig` (Windows) or `ifconfig`/`ip addr` (macOS/Linux), and make sure your phone and computer are on the same Wi-Fi network. Restart `pnpm mobile` after changing it (`EXPO_PUBLIC_*` variables are baked in at bundle time).
+
+## Website
+
+The first page of the server: what the app does, the download button, how to install it and what happens to people's files. On a computer it also shows a QR code that opens the page on a phone.
+
+The button offers `apps/api/public/khairibo.apk`. To publish a new version of the app, replace that file and restart (or rebuild) the server. Without the file, the page says that there is no download yet.
+
+## Admin dashboard
+
+Open `/admin` and sign in with an address from `ADMIN_EMAILS` and the code sent to it. There is no other way in: other addresses never get a code, and app accounts don't open it.
+
+| Page | What you can do there |
+|---|---|
+| Overview | See users, storage and questions to the assistant, with the last 30 days |
+| Users | Search, change someone's storage limit, sign them out everywhere, block them, delete the account |
+| App control | Close sign-ups, turn on maintenance mode, switch the assistant and Scan on or off, show an announcement in the app, set limits and the contact address |
+| Database | See the tables and open them in Supabase |
+| History | See every change made in the dashboard |
+
+It shows counts and dates, never the names or contents of people's files, notes and chats. The app asks `GET /api/app` when it opens and every minute after that, so a change needs no new version. The server enforces every switch as well, also for older versions of the app.
 
 ## Environment variables
 
@@ -193,6 +240,7 @@ Full, commented references live in [`apps/api/.env.example`](apps/api/.env.examp
 |---|---|---|
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server-side Supabase PostgreSQL, Auth, and Storage access |
 | `JWT_SECRET` | Yes | Signs this app's own session tokens |
+| `ADMIN_EMAILS` | For the dashboard | Who may open `/admin`; several addresses are separated by commas |
 | `AI_PROVIDER` + one of `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` / `OMNIROUTE_*` | For AI chat | Picks and configures the AI backend |
 | `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY` | For document scan (OCR) and photos attached in the assistant | Used independently of `AI_PROVIDER`; Anthropic is preferred when both are set |
 | `OPENROUTER_VISION_MODEL` | No | OpenRouter model that reads photos. Defaults to `openrouter/free`; free models may keep what they receive, so choose a paid one for private papers |
@@ -214,12 +262,13 @@ Run from the repo root:
 |---|---|
 | `pnpm mobile` | Start the Expo dev server |
 | `pnpm mobile:web` / `pnpm mobile:android` / `pnpm mobile:ios` | Start on a specific platform |
-| `pnpm api` | Start the Next.js API dev server |
+| `pnpm api` | Start the server: API, website and dashboard |
+| `pnpm db:setup` | Wake or create the database, run missing migrations, connect the server to it |
 | `pnpm lint` | Lint every package in the workspace |
 
 ## API reference
 
-All routes are under `apps/api/app/api/`, mounted at `/api/*`. Every route that isn't `auth/*` or `health` requires a `Bearer` access token.
+All routes are under `apps/api/app/api/`, mounted at `/api/*`. Every route that isn't `auth/*`, `app` or `health` requires a `Bearer` access token.
 
 | Route | Purpose |
 |---|---|
@@ -235,6 +284,7 @@ All routes are under `apps/api/app/api/`, mounted at `/api/*`. Every route that 
 | `GET /api/activity` | Recent activity log |
 | `GET /api/weather` | Weather by lat/lon or city, server-side cached |
 | `GET /api/profile`, `PATCH /api/profile` | Profile read/update |
+| `GET /api/app` | What the owner set in the dashboard: maintenance, announcement, sign-ups, features |
 | `GET /api/health` | Liveness check |
 
 ## Security

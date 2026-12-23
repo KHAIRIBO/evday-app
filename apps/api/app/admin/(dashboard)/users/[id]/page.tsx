@@ -44,7 +44,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
       </h1>
       <p className="under">
         {user.display_name && <>{user.email}. </>}
-        Joined {ago(user.created_at).toLowerCase()}. {user.last_seen_at ? `Last seen ${ago(user.last_seen_at).toLowerCase()}.` : 'Not seen yet.'}
+        Joined {ago(user.created_at)}. {user.last_seen_at ? `Last seen ${ago(user.last_seen_at)}.` : 'Not seen yet.'}
       </p>
 
       <dl className="figures">
@@ -70,7 +70,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
         <section className="panel">
           <h2>Storage</h2>
           <StorageMeter used={user.storage_used} limit={user.storage_quota} />
-          <StorageForm key={user.storage_quota} id={user.id} limit={user.storage_quota} />
+          <StorageForm id={user.id} limit={user.storage_quota} />
         </section>
 
         <section className="panel">
@@ -81,7 +81,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
           </div>
           {user.blocked_at ? (
             <div className="act">
-              <p>Blocked {ago(user.blocked_at).toLowerCase()}. Their files and notes are still here.</p>
+              <p>Blocked {ago(user.blocked_at)}. Their files and notes are still here.</p>
               <ActionButton key="unblock" id={user.id} action={unblockUser} label="Unblock" title={`Unblock ${name}?`} text="They can sign in and use the app again, with everything they had." />
             </div>
           ) : (

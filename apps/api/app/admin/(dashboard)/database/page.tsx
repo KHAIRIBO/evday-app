@@ -57,7 +57,9 @@ export default async function DatabasePage() {
             <thead>
               <tr>
                 <th scope="col">Table</th>
-                <th scope="col">What’s in it</th>
+                <th scope="col" className="wide">
+                  What’s in it
+                </th>
                 <th scope="col" className="r">
                   Rows
                 </th>
@@ -69,8 +71,11 @@ export default async function DatabasePage() {
             <tbody>
               {[...used, ...others].map((t) => (
                 <tr key={t.name}>
-                  <th scope="row">{t.name}</th>
-                  <td>{WHAT[t.name] ?? 'Not used by the app yet'}</td>
+                  <th scope="row">
+                    {t.name}
+                    <span className="narrow">{WHAT[t.name] ?? 'Not used by the app yet'}</span>
+                  </th>
+                  <td className="wide">{WHAT[t.name] ?? 'Not used by the app yet'}</td>
                   <td className="r">{t.rows.toLocaleString('en')}</td>
                   <td className="r">{formatBytes(t.bytes)}</td>
                 </tr>

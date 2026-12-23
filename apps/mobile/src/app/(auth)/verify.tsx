@@ -9,6 +9,7 @@ import { IconArrowLeft, IconArrowRight, IconLock } from '@/components/icon';
 import { LimeButton } from '@/components/ui/buttons';
 import { IconButton } from '@/components/ui/icon-button';
 import { OtpInput } from '@/components/ui/otp-input';
+import { useControls } from '@/stores/controls';
 import { useSession } from '@/stores/session';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 
@@ -24,7 +25,9 @@ function maskEmail(email: string) {
 
 export default function VerifyScreen() {
   const router = useRouter();
-  const { email } = useLocalSearchParams<{ email: string }>();
+  const { email, signingUp } = useLocalSearchParams<{ email: string; signingUp?: string }>();
+  // While sign-ups are closed the server doesn't say whether the address has an account.
+  const signupsOpen = useControls((s) => s.signupsOpen);
   const [code, setCode] = useState('');
   const [seconds, setSeconds] = useState(RESEND_SECONDS);
   const [submitting, setSubmitting] = useState(false);
@@ -64,7 +67,7 @@ export default function VerifyScreen() {
     if (!email || seconds > 0) return;
     setError(null);
     try {
-      await authApi.requestCode(email);
+      await authApi.requestCode(email, Boolean(signingUp));
       setSeconds(RESEND_SECONDS);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not resend — check your connection');
@@ -85,7 +88,8 @@ export default function VerifyScreen() {
       <View style={styles.body}>
         <Text style={styles.title}>Verify your{'\n'}email address</Text>
         <Text style={styles.subtitle}>
-          We sent a 6-digit code to <Text style={styles.email}>{maskEmail(email ?? '')}</Text>
+          {signupsOpen ? 'We sent a 6-digit code to ' : 'If this address has an account, we sent a 6-digit code to '}
+          <Text style={styles.email}>{maskEmail(email ?? '')}</Text>
         </Text>
 
         <View style={styles.otpWrap}>

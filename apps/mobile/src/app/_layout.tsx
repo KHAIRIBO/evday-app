@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { MaintenanceHost } from '@/components/maintenance';
 import { ActionSheetHost } from '@/components/ui/action-sheet';
 import { DialogHost } from '@/components/ui/dialog';
 import { queryClient } from '@/lib/query-client';
@@ -56,6 +57,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
         </Stack>
         <ActionSheetHost />
+        <MaintenanceHost />
         <DialogHost />
       </ThemeProvider>
     </QueryClientProvider>

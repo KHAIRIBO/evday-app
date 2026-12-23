@@ -1,0 +1,415 @@
+/* The website, printed like a poster: the app's lime all over, its black for the type.
+   Everything is under .site; the dashboard shares globals.css but none of this. */
+html:has(.site) {
+  background: var(--lime);
+  color-scheme: light;
+  scroll-behavior: smooth;
+}
+
+body:has(.site) {
+  background: var(--lime);
+  color: var(--on-lime);
+  font-size: 18px;
+}
+
+.site {
+  --soft: rgba(19, 19, 19, 0.76);
+  overflow-x: clip;
+}
+
+.site :focus-visible {
+  outline-color: currentColor;
+}
+
+.site .wrap {
+  max-width: 1280px;
+  margin-inline: auto;
+  padding-inline: clamp(20px, 5vw, 56px);
+}
+
+.site h2 {
+  font-size: clamp(30px, 4.4vw, 50px);
+  font-weight: 800;
+  font-stretch: 112%;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.site h3 {
+  font-size: 23px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.site .notice {
+  padding: 12px 20px;
+  background: var(--on-lime);
+  color: var(--text);
+  text-align: center;
+}
+
+/* Top */
+.site .top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 20px;
+  font-weight: 700;
+}
+
+.site .brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 21px;
+  font-weight: 800;
+}
+
+/* The icon is lime too, so it gets the black tile behind it. */
+.site .brand img {
+  border-radius: 12px;
+  box-shadow: 0 0 0 3px var(--on-lime);
+}
+
+.site .top a {
+  text-underline-offset: 4px;
+}
+
+/* The headline: every line is as wide as the page. The typeface has a width axis, so
+   a short line is set wide and a long one narrow, the way wood type was set to a measure.
+   The sizes are 100 divided by the line's own width in em, a hair less for safety. */
+.site .hero {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr) minmax(0, 380px);
+  column-gap: 48px;
+  align-items: start;
+}
+
+.site h1 {
+  grid-column: 1 / -1;
+  container-type: inline-size;
+  /* Shorter on a low screen, so the download button below it stays in view. */
+  max-width: 150svh;
+  margin-block: 12px 36px;
+  font-weight: 850;
+  line-height: 0.92;
+}
+
+.site h1 > span {
+  display: block;
+  width: max-content;
+  white-space: nowrap;
+}
+
+.site h1 .files {
+  font-size: 17.4cqi;
+  font-stretch: 125%;
+  letter-spacing: -0.045em;
+}
+
+.site h1 .notes {
+  /* Keeps the comma above it off the "d". */
+  margin-top: 0.08em;
+  font-size: 13cqi;
+  font-stretch: 108%;
+  letter-spacing: -0.035em;
+}
+
+.site h1 .reads {
+  font-size: 8.85cqi;
+  font-stretch: 75%;
+  letter-spacing: -0.015em;
+}
+
+.site .intro {
+  display: grid;
+  gap: 24px;
+  max-width: 420px;
+}
+
+.site .get {
+  display: grid;
+  gap: 10px;
+}
+
+.site .get p {
+  font-size: 16px;
+  color: var(--soft);
+}
+
+/* Built like the app's own buttons: text on the left, icon on the right. */
+.site .button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  max-width: 420px;
+  min-height: 64px;
+  padding-inline: 24px;
+  border-radius: 18px;
+  background: var(--on-lime);
+  color: var(--lime);
+  font-size: 19px;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.site .button svg {
+  flex: none;
+  transition: transform 0.15s;
+}
+
+.site .button:hover svg {
+  transform: translateY(3px);
+}
+
+.site .none {
+  font-weight: 700;
+}
+
+.site .scan {
+  display: grid;
+  gap: 14px;
+  max-width: 230px;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--soft);
+}
+
+.site .phone {
+  grid-column: 3;
+  max-height: 640px;
+  overflow: hidden;
+  border-radius: 40px 40px 0 0;
+  background: var(--ink);
+  padding: 14px 14px 0;
+}
+
+.site .phone img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 28px 28px 0 0;
+}
+
+/* What's in the app */
+.site .inside {
+  padding-block: 96px 112px;
+}
+
+/* The phone in the hero stands on this line. */
+.site .hero + .inside,
+.site .hero {
+  position: relative;
+}
+
+.site .inside::before {
+  content: '';
+  position: absolute;
+  inset: 0 clamp(20px, 5vw, 56px) auto;
+  height: 3px;
+  background: var(--on-lime);
+}
+
+.site .inside ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 56px 32px;
+  margin-top: 40px;
+}
+
+.site .inside img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  margin-bottom: 20px;
+  border-radius: 28px;
+  background: var(--ink);
+}
+
+.site .inside p {
+  max-width: 34ch;
+  margin-top: 6px;
+  color: var(--soft);
+}
+
+/* Installing, and where the data goes */
+.site .dark {
+  background: var(--ink);
+  color: var(--text);
+  padding-block: 96px;
+}
+
+.site .dark ol {
+  counter-reset: step;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px;
+  margin-block: 40px 48px;
+}
+
+.site .dark li {
+  counter-increment: step;
+}
+
+.site .dark li::before {
+  content: counter(step);
+  display: block;
+  margin-bottom: 14px;
+  color: var(--lime);
+  font-size: 88px;
+  font-weight: 850;
+  font-stretch: 125%;
+  line-height: 0.9;
+}
+
+.site .dark li p,
+.site .dark .get p,
+.site .dark .facts p {
+  color: var(--muted);
+}
+
+.site .dark li p {
+  max-width: 38ch;
+  margin-top: 6px;
+}
+
+.site .dark .button {
+  background: var(--lime);
+  color: var(--on-lime);
+}
+
+.site .dark .facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 24px 40px;
+  margin-top: 96px;
+  padding-top: 40px;
+  border-top: 1px solid var(--line);
+}
+
+.site .dark .facts h2 {
+  font-size: clamp(24px, 2.6vw, 32px);
+}
+
+.site .dark .facts div {
+  display: grid;
+  gap: 16px;
+  max-width: 62ch;
+}
+
+.site .dark .facts a {
+  color: var(--lime);
+}
+
+@media (max-width: 1000px) {
+  .site .hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+  }
+
+  .site .hero .scan {
+    grid-column: 1;
+    margin-top: 32px;
+  }
+
+  .site .phone {
+    grid-column: 2;
+    grid-row: 2 / span 2;
+  }
+}
+
+@media (max-width: 760px) {
+  .site .top {
+    padding-block: 16px;
+  }
+
+  .site .hero {
+    display: block;
+  }
+
+  .site h1 {
+    margin-block: 12px 24px;
+  }
+
+  /* Four lines instead of three, so the last ones stay big. */
+  .site h1 .reads,
+  .site h1 .reads span {
+    display: block;
+    width: max-content;
+  }
+
+  .site h1 .reads span:first-child {
+    font-size: 20.4cqi;
+  }
+
+  .site h1 .reads span:last-child {
+    font-size: 15.5cqi;
+  }
+
+  .site .intro {
+    max-width: none;
+  }
+
+  .site .button {
+    max-width: none;
+  }
+
+  /* The visitor is most likely on their phone already. */
+  .site .scan {
+    display: none;
+  }
+
+  .site .phone {
+    max-height: 430px;
+    margin-top: 40px;
+  }
+
+  .site .inside {
+    padding-block: 64px 72px;
+  }
+
+  /* Side by side, to swipe through. */
+  .site .inside ul {
+    display: flex;
+    gap: 16px;
+    margin-top: 28px;
+    margin-inline: calc(-1 * clamp(20px, 5vw, 56px));
+    padding-inline: clamp(20px, 5vw, 56px);
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: clamp(20px, 5vw, 56px);
+    scrollbar-width: none;
+  }
+
+  .site .inside li {
+    flex: 0 0 76%;
+    scroll-snap-align: start;
+  }
+
+  .site .dark {
+    padding-block: 64px;
+  }
+
+  .site .dark ol {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  .site .dark li {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+
+  .site .dark li::before {
+    grid-row: 1 / span 2;
+    font-size: 60px;
+  }
+
+  .site .dark .facts {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 64px;
+  }
+}

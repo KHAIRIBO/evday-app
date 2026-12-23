@@ -6,7 +6,7 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { getServerUrl } from '@/lib/server';
 import { useSession } from '@/stores/session';
 
-import { ApiError, networkError, refreshSession } from './client';
+import { ApiError, networkError, refreshSession, serverError } from './client';
 
 function post(conversationId: string, message: string, attachments: string[] | undefined) {
   const token = useSession.getState().accessToken;
@@ -40,12 +40,7 @@ export async function streamAssistantMessage(
   }
 
   if (!res.ok || !res.body) {
-    const body = await res.json().catch(() => null);
-    throw new ApiError(
-      res.status,
-      body?.error?.code ?? 'UNKNOWN',
-      body?.error?.message ?? 'The assistant couldn’t answer. Try again in a moment.',
-    );
+    throw serverError(res.status, await res.json().catch(() => null), 'The assistant couldn’t answer. Try again in a moment.');
   }
 
   const reader = res.body.getReader();

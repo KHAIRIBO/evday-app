@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { loadControls } from '@/api/controls';
 import { IconArrowLeft } from '@/components/icon';
 import { LimeButton } from '@/components/ui/buttons';
 import { IconButton } from '@/components/ui/icon-button';
@@ -34,6 +35,7 @@ export default function ServerScreen() {
     await saveServerUrl(url);
     // Screens that failed against the old address should try again on the way back.
     void queryClient.invalidateQueries();
+    void loadControls();
     router.back();
   }
 

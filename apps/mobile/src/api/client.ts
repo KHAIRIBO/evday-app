@@ -1,4 +1,6 @@
+import { showDialog } from '@/components/ui/dialog';
 import { getServerUrl } from '@/lib/server';
+import { useControls } from '@/stores/controls';
 import { useSession } from '@/stores/session';
 
 // Short enough that a wrong server address doesn't look like a frozen app.
@@ -21,12 +23,11 @@ export function networkError() {
 }
 
 /** The server answered, but with a failure. Its own explanation is shown when it gives one. */
-function serverError(status: number, body: any) {
-  return new ApiError(
-    status,
-    body?.error?.code ?? 'UNKNOWN',
-    body?.error?.message ?? 'Something went wrong on the server. Try again.',
-  );
+export function serverError(status: number, body: any, fallback = 'Something went wrong on the server. Try again.') {
+  const error = new ApiError(status, body?.error?.code ?? 'UNKNOWN', body?.error?.message ?? fallback);
+  // The owner can close the app while it's in use; MaintenanceHost then covers every screen.
+  if (error.code === 'MAINTENANCE') useControls.setState({ maintenance: error.message });
+  return error;
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
@@ -62,12 +63,14 @@ async function doRefresh(): Promise<boolean> {
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken }) },
     REFRESH_TIMEOUT_MS,
   );
-  if (res.status === 401 || res.status === 422) {
+  const body = await res.json().catch(() => null);
+  const blocked = body?.error?.code === 'ACCOUNT_BLOCKED';
+  if (res.status === 401 || res.status === 422 || blocked) {
     // Only an explicit rejection ends the session. Being offline must not.
     await useSession.getState().clearSession();
+    if (blocked) showDialog('You’re signed out', body.error.message);
     return false;
   }
-  const body = await res.json().catch(() => null);
   if (!res.ok || !body?.data) throw serverError(res.status, body);
   await useSession.getState().setSession(body.data);
   return true;

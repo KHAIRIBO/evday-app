@@ -21,7 +21,7 @@ const DAY = 24 * 3600_000;
 export function ago(iso: string | null, now = Date.now()): string {
   if (!iso) return 'Never';
   const passed = now - Date.parse(iso);
-  if (passed < 60_000) return 'Just now';
+  if (passed < 60_000) return 'just now';
   if (passed < 3600_000) return `${Math.floor(passed / 60_000)} min ago`;
   if (passed < DAY) return `${Math.floor(passed / 3600_000)} h ago`;
   const days = Math.floor(passed / DAY);

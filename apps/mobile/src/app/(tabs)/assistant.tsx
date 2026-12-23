@@ -27,12 +27,14 @@ import { IconButton } from '@/components/ui/icon-button';
 import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
 import { formatBytes } from '@/lib/format';
 import { alertProblem, pickDocument, useUploadMutation } from '@/features/upload';
+import { useControls } from '@/stores/controls';
 import type { MessageRecordT } from '@workspace/shared/schema';
 
 type LiveMessage = MessageRecordT & { streaming?: boolean; failed?: boolean };
 
 export default function AssistantScreen() {
   const qc = useQueryClient();
+  const assistantOn = useControls((s) => s.assistantOn);
 
   const conversations = useQuery({ queryKey: ['assistant', 'conversations'], queryFn: assistantApi.listConversations });
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -95,11 +97,12 @@ export default function AssistantScreen() {
     }
   }
 
+  const recent = (conversations.data ?? []).filter((c) => c.id !== conversationId).slice(0, 8);
+
   function openMenu() {
     if (sending) return;
-    const recent = (conversations.data ?? []).filter((c) => c.id !== conversationId).slice(0, 8);
     showActionSheet('Chats', [
-      { label: 'New chat', onPress: newChat },
+      ...(assistantOn ? [{ label: 'New chat', onPress: newChat }] : []),
       ...recent.map((c) => ({
         label: c.title ?? `Chat from ${new Date(c.updatedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`,
         onPress: () => openConversation(c.id),
@@ -220,9 +223,11 @@ export default function AssistantScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Assistant</Text>
-        <IconButton onPress={openMenu} accessibilityLabel="New chat and past chats">
-          <IconMoreVertical size={18} color={Colors.text} />
-        </IconButton>
+        {(assistantOn || recent.length > 0) && (
+          <IconButton onPress={openMenu} accessibilityLabel="New chat and past chats">
+            <IconMoreVertical size={18} color={Colors.text} />
+          </IconButton>
+        )}
       </View>
 
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
@@ -245,7 +250,7 @@ export default function AssistantScreen() {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}>
-            {liveMessages.length === 0 && (
+            {liveMessages.length === 0 && assistantOn && (
               <Text style={styles.emptyText}>Ask about your files, or attach one and ask a question.</Text>
             )}
             {shown.map((m) => (
@@ -270,7 +275,8 @@ export default function AssistantScreen() {
           </View>
         )}
 
-        <View style={styles.composer}>
+        {!assistantOn && <Text style={styles.offText}>The assistant is turned off right now. You can still read your chats.</Text>}
+        <View style={[styles.composer, !assistantOn && styles.hidden]}>
           <IconButton onPress={attachFile} disabled={upload.isPending} style={styles.composerBtn} accessibilityLabel="Attach a file">
             <IconPaperclip size={18} />
           </IconButton>
@@ -377,6 +383,18 @@ const styles = StyleSheet.create({
   attachmentRow: {
     paddingHorizontal: Spacing.four - 6,
     paddingBottom: 6,
+  },
+  // Hidden rather than removed, so a half-written question is still there when the assistant is back.
+  hidden: {
+    display: 'none',
+  },
+  offText: {
+    fontFamily: Fonts.medium,
+    fontSize: 14,
+    lineHeight: 20,
+    color: Colors.textMuted,
+    paddingHorizontal: Spacing.four - 6,
+    paddingVertical: Spacing.three,
   },
   composer: {
     flexDirection: 'row',

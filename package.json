@@ -8,6 +8,7 @@
     "mobile:android": "pnpm --filter mobile android",
     "mobile:ios": "pnpm --filter mobile ios",
     "api": "pnpm --filter api dev",
+    "db:setup": "node apps/api/scripts/setup-db.mjs",
     "lint": "pnpm -r lint"
   },
   "devDependencies": {

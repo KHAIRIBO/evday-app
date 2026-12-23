@@ -17,17 +17,21 @@ type Props = {
   linkPrompt: string;
   linkLabel: string;
   linkHref: '/(auth)/signin' | '/(auth)/signup';
+  /** Sign up rather than log in. */
+  signingUp?: boolean;
+  /** Shows only the texts and the link: there is nothing to fill in while sign-ups are closed. */
+  closed?: boolean;
 };
 
 /**
  * Shared by signin.tsx and signup.tsx — there's no separate backend call
- * for "login" vs "register" (requestCode always hits /register, which is
+ * for "login" vs "register" (requestCode hits /register for both, which is
  * idempotent: existing email -> logs in, new email -> creates the
- * account). The two screens are a real UX distinction — different
+ * account; see api/auth.ts for the one exception). The two screens are a real UX distinction — different
  * copy/link, both landing on the same honest passwordless flow — not two
  * different code paths pretending to be one.
  */
-export function EmailAuthForm({ title, subtitle, linkPrompt, linkLabel, linkHref }: Props) {
+export function EmailAuthForm({ title, subtitle, linkPrompt, linkLabel, linkHref, signingUp = false, closed = false }: Props) {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
@@ -40,8 +44,8 @@ export function EmailAuthForm({ title, subtitle, linkPrompt, linkLabel, linkHref
     setLoading(true);
     setError(null);
     try {
-      await authApi.requestCode(email.trim());
-      router.push({ pathname: '/(auth)/verify', params: { email: email.trim() } });
+      await authApi.requestCode(email.trim(), signingUp);
+      router.push({ pathname: '/(auth)/verify', params: { email: email.trim(), signingUp: signingUp ? '1' : '' } });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not send a code — check your connection');
     } finally {
@@ -59,31 +63,35 @@ export function EmailAuthForm({ title, subtitle, linkPrompt, linkLabel, linkHref
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.subtitle}>{subtitle}</Text>
 
-        <View style={styles.fieldWrap}>
-          <Text style={styles.fieldLabel}>Email</Text>
-          <TextInput
-            style={styles.input}
-            value={email}
-            onChangeText={setEmail}
-            placeholder="you@example.com"
-            placeholderTextColor={Colors.textGhost}
-            cursorColor={Colors.lime}
-            selectionHandleColor={Colors.lime}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="email"
-            accessibilityLabel="Email"
-            onSubmitEditing={submit}
-            returnKeyType="send"
-          />
-        </View>
+        {!closed && (
+          <>
+            <View style={styles.fieldWrap}>
+              <Text style={styles.fieldLabel}>Email</Text>
+              <TextInput
+                style={styles.input}
+                value={email}
+                onChangeText={setEmail}
+                placeholder="you@example.com"
+                placeholderTextColor={Colors.textGhost}
+                cursorColor={Colors.lime}
+                selectionHandleColor={Colors.lime}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
+                accessibilityLabel="Email"
+                onSubmitEditing={submit}
+                returnKeyType="send"
+              />
+            </View>
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+            {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        <LimeButton label={loading ? 'Sending…' : 'Continue'} onPress={submit} disabled={!valid || loading}>
-          <IconArrowRight size={18} color={Colors.limeText} />
-        </LimeButton>
+            <LimeButton label={loading ? 'Sending…' : 'Continue'} onPress={submit} disabled={!valid || loading}>
+              <IconArrowRight size={18} color={Colors.limeText} />
+            </LimeButton>
+          </>
+        )}
 
         <Pressable style={styles.linkRow} onPress={() => router.replace(linkHref)} accessibilityRole="button">
           <Text style={styles.linkPrompt}>{linkPrompt} </Text>

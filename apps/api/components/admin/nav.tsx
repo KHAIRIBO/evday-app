@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useRef } from 'react';
 
 const PAGES = [
   { href: '/admin', label: 'Overview' },
@@ -13,8 +14,16 @@ const PAGES = [
 
 export function Nav() {
   const path = usePathname();
+  const nav = useRef<HTMLElement>(null);
+
+  // On a phone the menu is a row that scrolls sideways; bring the current page into it.
+  useEffect(() => {
+    const here = nav.current?.querySelector<HTMLElement>('[aria-current]');
+    if (nav.current && here) nav.current.scrollLeft = here.offsetLeft - (nav.current.clientWidth - here.offsetWidth) / 2;
+  }, [path]);
+
   return (
-    <nav aria-label="Dashboard">
+    <nav aria-label="Dashboard" ref={nav}>
       {PAGES.map(({ href, label }) => {
         const here = href === '/admin' ? path === href : path.startsWith(href);
         return (
