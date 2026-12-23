@@ -3,16 +3,29 @@
 // eslint-disable-next-line no-restricted-imports
 import { fetch as expoFetch } from 'expo/fetch';
 
+import { getServerUrl } from '@/lib/server';
 import { useSession } from '@/stores/session';
 
-const BASE = process.env.EXPO_PUBLIC_API_URL;
+import { ApiError, networkError, refreshSession } from './client';
+
+function post(conversationId: string, message: string, attachments: string[] | undefined) {
+  const token = useSession.getState().accessToken;
+  return expoFetch(`${getServerUrl()}/api/assistant/conversations/${conversationId}/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ message, attachments }),
+  }).catch(() => {
+    throw networkError();
+  });
+}
 
 /**
  * Streams one assistant reply token-by-token, calling onToken per chunk.
- * No 401-retry here (unlike client.ts) — streaming responses can't be
- * transparently replayed the way a JSON request can. If the access token
- * is already known to be missing, the caller should refresh first (the
- * assistant screen does, via ensureFreshAccessToken below).
+ * A 401 is checked before the server stores or streams anything, so it is
+ * safe to refresh the 15-minute access token and send once more.
  */
 export async function streamAssistantMessage(
   conversationId: string,
@@ -20,21 +33,19 @@ export async function streamAssistantMessage(
   attachments: string[] | undefined,
   onToken: (text: string) => void,
 ): Promise<void> {
-  if (!BASE) throw new Error('EXPO_PUBLIC_API_URL is not set (apps/mobile/.env)');
-  const token = useSession.getState().accessToken;
-
-  const res = await expoFetch(`${BASE}/api/assistant/conversations/${conversationId}/messages`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ message, attachments }),
-  });
+  let res = await post(conversationId, message, attachments);
+  if (res.status === 401) {
+    if (!(await refreshSession())) throw new ApiError(401, 'UNAUTHORIZED', 'Your session expired. Sign in again.');
+    res = await post(conversationId, message, attachments);
+  }
 
   if (!res.ok || !res.body) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`Assistant request failed (${res.status}): ${text.slice(0, 300)}`);
+    const body = await res.json().catch(() => null);
+    throw new ApiError(
+      res.status,
+      body?.error?.code ?? 'UNKNOWN',
+      body?.error?.message ?? 'The assistant couldn’t answer. Try again in a moment.',
+    );
   }
 
   const reader = res.body.getReader();
@@ -52,30 +63,17 @@ export async function streamAssistantMessage(
       const trimmed = line.trim();
       if (!trimmed.startsWith('data: ')) continue;
       const payload = trimmed.slice(6);
-      if (payload === '[DONE]') return;
+      // Keep reading to the very end: the server stores the reply after the last
+      // word and only then closes, so stopping early would reload a chat without it.
+      if (payload === '[DONE]') continue;
+      let json: { text?: unknown; error?: unknown };
       try {
-        const json = JSON.parse(payload);
-        if (typeof json.text === 'string') onToken(json.text);
-        if (json.error) throw new Error(json.error);
-      } catch (e) {
-        if (e instanceof Error && e.message !== payload) throw e; // real error, not a JSON.parse hiccup
+        json = JSON.parse(payload);
+      } catch {
+        continue; // malformed chunk — skip it, keep the reply going
       }
+      if (json.error) throw new Error(String(json.error));
+      if (typeof json.text === 'string') onToken(json.text);
     }
   }
-}
-
-/** Call before streaming if there's a chance the 15-min access token has expired. */
-export async function ensureFreshAccessToken(): Promise<void> {
-  if (useSession.getState().accessToken) return;
-  const refreshToken = await useSession.getState().getRefreshToken();
-  if (!refreshToken) throw new Error('Not signed in');
-
-  const res = await fetch(`${BASE}/api/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken }),
-  });
-  if (!res.ok) throw new Error('Session expired — please sign in again');
-  const body = await res.json();
-  await useSession.getState().setSession(body.data);
 }

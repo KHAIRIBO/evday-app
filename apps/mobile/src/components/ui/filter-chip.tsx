@@ -10,7 +10,10 @@ type FilterChipProps = {
 
 export function FilterChip({ label, active, onPress }: FilterChipProps) {
   return (
-    <Pressable style={[styles.chip, active && styles.chipActive]} onPress={onPress}>
+    <Pressable accessibilityRole="button"
+      accessibilityState={{ selected: Boolean(active) }}
+      hitSlop={4}
+      style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]} onPress={onPress}>
       <Text style={[styles.label, active && styles.labelActive]}>{label}</Text>
     </Pressable>
   );
@@ -19,11 +22,14 @@ export function FilterChip({ label, active, onPress }: FilterChipProps) {
 const styles = StyleSheet.create({
   chip: {
     paddingHorizontal: 13,
-    paddingVertical: 7,
+    paddingVertical: 9,
     borderRadius: Radii.pill,
     backgroundColor: Colors.chipBg,
     borderWidth: 1,
     borderColor: Colors.chipBorder,
+  },
+  pressed: {
+    opacity: 0.7,
   },
   chipActive: {
     backgroundColor: Colors.lime,
@@ -31,7 +37,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: Fonts.semiBold,
-    fontSize: 11,
+    fontSize: 13,
     color: 'rgba(255,255,255,0.65)',
   },
   labelActive: {

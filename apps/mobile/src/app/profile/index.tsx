@@ -1,18 +1,21 @@
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { analyticsApi } from '@/api/analytics';
 import { authApi } from '@/api/auth';
 import { ApiError } from '@/api/client';
 import { profileApi } from '@/api/profile';
-import { IconArrowLeft, IconCheck, IconLock, IconLogOut, IconPencil, IconX } from '@/components/icon';
-import { GhostButton, LimeButton } from '@/components/ui/buttons';
+import { IconArrowLeft, IconCheck, IconDatabase, IconLock, IconLogOut, IconPencil, IconX } from '@/components/icon';
+import { GhostButton } from '@/components/ui/buttons';
+import { showDialog } from '@/components/ui/dialog';
 import { IconButton } from '@/components/ui/icon-button';
 import { ListItem } from '@/components/ui/list-item';
 import { Panel } from '@/components/ui/panel';
+import { formatBytes } from '@/lib/format';
+import { getServerUrl } from '@/lib/server';
 import { useSession } from '@/stores/session';
 import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
 
@@ -21,12 +24,6 @@ function initials(displayName: string | null, email: string) {
   const parts = source.split(/[\s@.]+/).filter(Boolean);
   const chars = parts.length >= 2 ? `${parts[0][0]}${parts[1][0]}` : source.slice(0, 2);
   return chars.toUpperCase();
-}
-
-function formatBytes(bytes: number) {
-  const gb = bytes / 1024 ** 3;
-  if (gb >= 1) return `${gb.toFixed(1)} GB`;
-  return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
 }
 
 export default function ProfileScreen() {
@@ -59,7 +56,7 @@ export default function ProfileScreen() {
   }
 
   async function handleSignOut() {
-    Alert.alert('Sign out', 'You will need to verify your email again to sign back in.', [
+    showDialog('Sign out', 'You will need to verify your email again to sign back in.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Sign out',
@@ -73,7 +70,6 @@ export default function ProfileScreen() {
             if (refreshToken) await authApi.logout(refreshToken).catch(() => {});
           } finally {
             await useSession.getState().clearSession();
-            await useSession.getState().clearPasscode();
             router.replace('/(auth)/signin');
           }
         },
@@ -87,7 +83,7 @@ export default function ProfileScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <IconButton onPress={() => router.back()}>
+        <IconButton onPress={() => router.back()} accessibilityLabel="Back">
           <IconArrowLeft size={19} />
         </IconButton>
         <Text style={styles.headerTitle}>Profile</Text>
@@ -108,7 +104,7 @@ export default function ProfileScreen() {
           </Pressable>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View style={styles.avatarBlock}>
             <View style={styles.avatar}>
               <Text style={styles.avatarText}>{initials(profile.data!.displayName, email)}</Text>
@@ -121,16 +117,18 @@ export default function ProfileScreen() {
                   value={nameDraft}
                   onChangeText={setNameDraft}
                   placeholder="Your name"
-                  placeholderTextColor="rgba(255,255,255,0.3)"
+                  placeholderTextColor={Colors.textGhost}
+                  cursorColor={Colors.lime}
+                  selectionHandleColor={Colors.lime}
                   autoFocus
                   maxLength={80}
                   onSubmitEditing={saveEdit}
                   returnKeyType="done"
                 />
-                <IconButton onPress={saveEdit} disabled={updateName.isPending} accent>
+                <IconButton accessibilityLabel="Save name" onPress={saveEdit} disabled={updateName.isPending} accent>
                   <IconCheck size={16} color={Colors.limeText} />
                 </IconButton>
-                <IconButton onPress={() => setEditing(false)} disabled={updateName.isPending}>
+                <IconButton accessibilityLabel="Cancel" onPress={() => setEditing(false)} disabled={updateName.isPending}>
                   <IconX size={16} />
                 </IconButton>
               </View>
@@ -174,8 +172,14 @@ export default function ProfileScreen() {
             <ListItem
               icon={<IconLock size={17} color={Colors.lime} />}
               name="Change passcode"
-              meta="Update your local unlock passcode"
+              meta="The code that opens the app"
               onPress={() => router.push({ pathname: '/(auth)/passcode-setup', params: { redirectTo: '/profile' } })}
+            />
+            <ListItem
+              icon={<IconDatabase size={17} color={Colors.lime} />}
+              name="Server address"
+              meta={getServerUrl().replace(/^https?:\/\//, '')}
+              onPress={() => router.push('/server')}
             />
           </View>
 
@@ -203,7 +207,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontFamily: Fonts.bold,
-    fontSize: 15,
+    fontSize: 17,
     color: Colors.text,
   },
   centerFill: {
@@ -214,13 +218,13 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontFamily: Fonts.medium,
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: Colors.textMuted,
     textAlign: 'center',
   },
   retryText: {
     fontFamily: Fonts.semiBold,
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: Colors.lime,
   },
   scrollContent: {
@@ -272,19 +276,20 @@ const styles = StyleSheet.create({
     borderColor: Colors.fieldBorder,
     color: Colors.text,
     paddingHorizontal: 12,
+    paddingVertical: 0,
     fontFamily: Fonts.semiBold,
-    fontSize: 14,
+    fontSize: 16,
   },
   email: {
     fontFamily: Fonts.medium,
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: Colors.textMuted,
     marginTop: 6,
   },
   memberSince: {
     fontFamily: Fonts.medium,
-    fontSize: 10.5,
-    color: 'rgba(255,255,255,0.35)',
+    fontSize: 12.5,
+    color: Colors.textFaint,
     marginTop: 4,
   },
   storageTop: {
@@ -300,7 +305,7 @@ const styles = StyleSheet.create({
   },
   storageLbl: {
     fontFamily: Fonts.semiBold,
-    fontSize: 11,
+    fontSize: 13,
     color: 'rgba(19,19,19,0.62)',
   },
   progressTrack: {

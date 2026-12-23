@@ -31,6 +31,9 @@ export function OtpInput({ length, value, onChange }: OtpInputProps) {
         maxLength={length}
         style={styles.hiddenInput}
         autoFocus
+        autoComplete="one-time-code"
+        textContentType="oneTimeCode"
+        accessibilityLabel="Verification code"
       />
     </Pressable>
   );
@@ -43,7 +46,7 @@ const styles = StyleSheet.create({
   },
   box: {
     flex: 1,
-    height: 54,
+    height: 58,
     borderRadius: Radii.lg,
     backgroundColor: Colors.panel,
     borderWidth: 1,
@@ -56,7 +59,7 @@ const styles = StyleSheet.create({
   },
   digit: {
     fontFamily: Fonts.bold,
-    fontSize: 20,
+    fontSize: 23,
     color: Colors.text,
   },
   hiddenInput: {

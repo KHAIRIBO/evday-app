@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions } from 'react-native';
 
 import { Colors, Fonts, Radii } from '@/constants/theme';
 
@@ -9,9 +9,13 @@ type CalcKeyProps = {
 };
 
 export function CalcKey({ label, variant = 'default', onPress }: CalcKeyProps) {
+  // Leaves room for the result on short phones.
+  const height = useWindowDimensions().height < 720 ? 50 : 64;
+
   return (
     <Pressable
-      style={[styles.key, variant === 'op' && styles.op, variant === 'eq' && styles.eq]}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.key, { height }, variant === 'op' && styles.op, variant === 'eq' && styles.eq, pressed && styles.pressed]}
       onPress={onPress}>
       <Text style={[styles.label, variant === 'op' && styles.labelOp, variant === 'eq' && styles.labelEq, variant === 'fn' && styles.labelFn]}>
         {label}
@@ -21,10 +25,11 @@ export function CalcKey({ label, variant = 'default', onPress }: CalcKeyProps) {
 }
 
 const styles = StyleSheet.create({
+  pressed: {
+    opacity: 0.6,
+  },
   key: {
-    flexBasis: '23%',
-    flexGrow: 1,
-    height: 58,
+    flex: 1,
     borderRadius: Radii.xxl - 1,
     backgroundColor: Colors.panel,
     borderWidth: 1,
@@ -42,7 +47,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: Fonts.semiBold,
-    fontSize: 19,
+    fontSize: 23,
     color: Colors.text,
   },
   labelOp: {
@@ -52,7 +57,7 @@ const styles = StyleSheet.create({
     color: Colors.limeText,
   },
   labelFn: {
-    fontSize: 16,
-    color: 'rgba(255,255,255,0.55)',
+    fontSize: 19,
+    color: Colors.textMuted,
   },
 });

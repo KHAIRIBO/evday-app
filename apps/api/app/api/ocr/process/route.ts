@@ -5,7 +5,7 @@ import { requireUser } from '@/lib/auth';
 import { ApiError, errorResponse, validationError } from '@/lib/errors';
 import { getProfileId } from '@/lib/profile';
 import { admin } from '@/lib/supabase-admin';
-import { extractTextFromImage } from '@/providers/ai/anthropic';
+import { readImageText } from '@/providers/ai';
 import { getStorageProvider } from '@/providers/storage';
 
 function toRecord(row: Record<string, unknown>) {
@@ -37,9 +37,6 @@ export async function POST(req: NextRequest) {
       throw new ApiError(422, 'UNSUPPORTED_TYPE', 'OCR currently only supports image files');
     }
 
-    const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) throw new ApiError(500, 'CONFIG_ERROR', 'ANTHROPIC_API_KEY is not set');
-
     const { data: pending, error: pendingErr } = await admin
       .from('ocr_results')
       .insert({ file_id: file.id, processing_status: 'pending' })
@@ -49,7 +46,7 @@ export async function POST(req: NextRequest) {
 
     try {
       const { url } = await getStorageProvider().createSignedDownloadUrl(file.storage_path);
-      const text = await extractTextFromImage(apiKey, url);
+      const text = await readImageText(url);
 
       const { data: result, error: updateErr } = await admin
         .from('ocr_results')

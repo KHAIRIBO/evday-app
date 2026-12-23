@@ -7,7 +7,7 @@ export default function SignInScreen() {
   return (
     <EmailAuthForm
       title={'Log in to\nyour workspace'}
-      subtitle="Enter your email — we’ll send a 6-digit code, no password needed."
+      subtitle="Enter your email and we’ll send you a 6-digit code. No password needed."
       linkPrompt="Don’t have an account?"
       linkLabel="Sign up"
       linkHref="/(auth)/signup"

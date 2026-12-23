@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { authApi } from '@/api/auth';
@@ -49,6 +49,8 @@ export default function VerifyScreen() {
       const tokens = await authApi.verifyCode(email, code);
       await useSession.getState().setSession(tokens);
       const hasPasscode = useSession.getState().hasPasscode;
+      // Close it while the code box still exists; afterwards it would stay open over the passcode pad.
+      Keyboard.dismiss();
       router.replace(hasPasscode ? '/(tabs)' : '/(auth)/passcode-setup');
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not verify — check your connection');
@@ -75,7 +77,7 @@ export default function VerifyScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <IconButton onPress={() => router.back()}>
+        <IconButton onPress={() => router.back()} accessibilityLabel="Back">
           <IconArrowLeft size={19} />
         </IconButton>
       </View>
@@ -96,12 +98,12 @@ export default function VerifyScreen() {
           <Text style={styles.resendText}>
             {seconds > 0 ? `Resend code in ${mins}:${secs}` : 'Didn’t get it?'}
           </Text>
-          <Pressable onPress={resend} disabled={seconds > 0}>
-            <Text style={[styles.changeEmail, seconds > 0 && styles.dimmed]}>
-              {seconds > 0 ? '' : 'Resend code'}
-            </Text>
-          </Pressable>
-          <Pressable onPress={() => router.back()}>
+          {seconds === 0 && (
+            <Pressable onPress={resend} hitSlop={10} accessibilityRole="button">
+              <Text style={styles.changeEmail}>Resend code</Text>
+            </Pressable>
+          )}
+          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button">
             <Text style={styles.changeEmail}>Change email</Text>
           </Pressable>
         </View>
@@ -110,13 +112,13 @@ export default function VerifyScreen() {
           label={submitting ? 'Verifying…' : 'Verify and continue'}
           onPress={submit}
           disabled={code.length < CODE_LENGTH || submitting}>
-          <IconArrowRight size={18} />
+          <IconArrowRight size={18} color={Colors.limeText} />
         </LimeButton>
 
         <View style={styles.securityNote}>
           <IconLock size={15} />
           <Text style={styles.securityText}>
-            Your session is protected end-to-end. We never store your passcode on our servers.
+            Codes work once and expire after 10 minutes.
           </Text>
         </View>
       </View>
@@ -147,8 +149,8 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontFamily: Fonts.medium,
-    fontSize: 12.5,
-    lineHeight: 19,
+    fontSize: 14.5,
+    lineHeight: 21,
     color: Colors.textMuted,
     marginTop: 10,
     marginBottom: 24,
@@ -161,7 +163,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontFamily: Fonts.medium,
-    fontSize: 11.5,
+    fontSize: 13.5,
     color: Colors.danger,
     marginBottom: 12,
   },
@@ -173,16 +175,13 @@ const styles = StyleSheet.create({
   },
   resendText: {
     fontFamily: Fonts.medium,
-    fontSize: 11.5,
-    color: 'rgba(255,255,255,0.45)',
+    fontSize: 13.5,
+    color: Colors.textFaint,
   },
   changeEmail: {
     fontFamily: Fonts.semiBold,
-    fontSize: 11.5,
+    fontSize: 13.5,
     color: Colors.lime,
-  },
-  dimmed: {
-    opacity: 0.5,
   },
   securityNote: {
     marginTop: 'auto',
@@ -194,8 +193,8 @@ const styles = StyleSheet.create({
   securityText: {
     flex: 1,
     fontFamily: Fonts.regular,
-    fontSize: 10.5,
-    lineHeight: 16,
-    color: 'rgba(255,255,255,0.4)',
+    fontSize: 12.5,
+    lineHeight: 19,
+    color: Colors.textFaint,
   },
 });

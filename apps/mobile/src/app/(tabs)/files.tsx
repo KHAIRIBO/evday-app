@@ -1,9 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,40 +16,43 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { filesApi } from '@/api/files';
 import { foldersApi } from '@/api/folders';
 import {
+  IconArrowLeft,
+  IconCheck,
   IconFileText,
   IconFolder,
   IconImage,
+  IconMusic,
   IconPlus,
   IconSearch,
   IconSpreadsheet,
   IconVideo,
+  IconX,
 } from '@/components/icon';
+import { showActionSheet } from '@/components/ui/action-sheet';
+import { showDialog } from '@/components/ui/dialog';
 import { FilterChip } from '@/components/ui/filter-chip';
 import { IconButton } from '@/components/ui/icon-button';
 import { ListItem } from '@/components/ui/list-item';
 import { SectionHeader } from '@/components/ui/section-header';
 import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
 import { useFileActions } from '@/features/file-actions';
-import { pickDocument, useUploadMutation } from '@/features/upload';
+import { alertProblem, captureFromCamera, pickDocument, pickFromLibrary, useUploadMutation, type PickedAsset } from '@/features/upload';
+import { formatBytes, formatDay } from '@/lib/format';
 import type { FileRecordT } from '@workspace/shared/schema';
 
 const FILTERS = [
   { label: 'All', value: undefined },
   { label: 'Images', value: 'image' },
+  { label: 'Videos', value: 'video' },
   { label: 'Docs', value: 'document' },
   { label: 'Scans', value: 'scan' },
+  { label: 'Favorites', value: 'favorite' },
 ] as const;
-
-function formatBytes(bytes: number) {
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${bytes} B`;
-}
 
 function iconForFile(file: FileRecordT) {
   if (file.mimeType.startsWith('image/')) return IconImage;
   if (file.mimeType.startsWith('video/')) return IconVideo;
+  if (file.mimeType.startsWith('audio/')) return IconMusic;
   if (file.mimeType.includes('spreadsheet') || file.mimeType.includes('csv')) return IconSpreadsheet;
   return IconFileText;
 }
@@ -62,14 +64,42 @@ export default function FilesScreen() {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['value']>(undefined);
   const [selectedFolder, setSelectedFolder] = useState<{ id: string; name: string } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const params = useLocalSearchParams<{ search?: string }>();
+
+  // Home's search button lands here with a fresh value each time.
+  useEffect(() => {
+    if (params.search) setSearchOpen(true);
+  }, [params.search]);
+
+  // Ask the server once typing pauses, not on every letter.
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(searchInput.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  function toggleSearch() {
+    if (searchOpen) setSearchInput('');
+    setSearchOpen(!searchOpen);
+  }
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
 
   const folders = useQuery({ queryKey: ['folders', 'root'], queryFn: () => foldersApi.list(null) });
-  const files = useQuery({
-    queryKey: ['files', { filter, folder: selectedFolder?.id, search }],
-    queryFn: () => filesApi.list({ type: filter, folderId: selectedFolder?.id, search: search || undefined }),
+  const files = useInfiniteQuery({
+    queryKey: ['files', 'list', { filter, folder: selectedFolder?.id, search }],
+    queryFn: ({ pageParam }) =>
+      filesApi.list({
+        cursor: pageParam,
+        type: filter === 'favorite' ? undefined : filter,
+        favorite: filter === 'favorite',
+        folderId: selectedFolder?.id,
+        search: search || undefined,
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 
   const upload = useUploadMutation();
@@ -78,25 +108,44 @@ export default function FilesScreen() {
     mutationFn: (name: string) => foldersApi.create({ name }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['folders'] });
-      setCreatingFolder(false);
-      setNewFolderName('');
+      closeFolderBox();
     },
+    onError: (e) => showDialog('Couldn’t create the folder', e.message),
   });
 
-  const totalBytes = useMemo(() => (files.data?.data ?? []).reduce((sum, f) => sum + f.size, 0), [files.data]);
+  const items = files.data?.pages.flatMap((p) => p.data) ?? [];
+  const summary = files.data
+    ? `${items.length}${files.hasNextPage ? '+' : ''} ${items.length === 1 ? 'file' : 'files'}, ${formatBytes(items.reduce((sum, f) => sum + f.size, 0))}`
+    : ' ';
 
-  async function handleUploadButton() {
-    Alert.alert('Add', undefined, [
-      {
-        text: 'Upload file',
-        onPress: async () => {
-          const asset = await pickDocument();
-          if (asset) await upload.mutateAsync({ asset, folderId: selectedFolder?.id ?? null });
-        },
-      },
-      { text: 'New folder', onPress: () => setCreatingFolder(true) },
-      { text: 'Cancel', style: 'cancel' },
+  async function add(pick: () => Promise<PickedAsset | null>) {
+    try {
+      const asset = await pick();
+      if (asset) await upload.mutateAsync({ asset, folderId: selectedFolder?.id ?? null });
+    } catch (e) {
+      alertProblem('Couldn’t add the file', e);
+    }
+  }
+
+  function openAddMenu() {
+    showActionSheet(selectedFolder ? `Add to ${selectedFolder.name}` : 'Add', [
+      { label: 'Upload a file', onPress: () => add(pickDocument) },
+      { label: 'Choose a photo or video', onPress: () => add(pickFromLibrary) },
+      { label: 'Take a photo', onPress: () => add(captureFromCamera) },
+      // Folders live at the top level only, so don't offer one inside another.
+      ...(selectedFolder ? [] : [{ label: 'New folder', onPress: () => setCreatingFolder(true) }]),
     ]);
+  }
+
+  function closeFolderBox() {
+    setCreatingFolder(false);
+    setNewFolderName('');
+  }
+
+  function submitFolder() {
+    const name = newFolderName.trim();
+    if (name) createFolder.mutate(name);
+    else closeFolderBox();
   }
 
   return (
@@ -105,14 +154,14 @@ export default function FilesScreen() {
         <View>
           <Text style={styles.title}>Files</Text>
           <Text style={styles.subtitle}>
-            {files.data ? `${files.data.data.length} items · ${formatBytes(totalBytes)}` : ' '}
+            {upload.status ?? summary}
           </Text>
         </View>
         <View style={styles.headerActions}>
-          <IconButton onPress={() => setSearchOpen((s) => !s)}>
+          <IconButton onPress={toggleSearch} accessibilityLabel={searchOpen ? 'Close search' : 'Search files'}>
             <IconSearch size={18} />
           </IconButton>
-          <IconButton accent onPress={handleUploadButton}>
+          <IconButton accent onPress={openAddMenu} disabled={upload.isPending} accessibilityLabel="Add">
             <IconPlus size={18} />
           </IconButton>
         </View>
@@ -122,27 +171,37 @@ export default function FilesScreen() {
         <View style={styles.searchWrap}>
           <TextInput
             style={styles.searchInput}
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Search files..."
-            placeholderTextColor="rgba(255,255,255,0.3)"
+            value={searchInput}
+            onChangeText={setSearchInput}
+            placeholder="Search files"
+            placeholderTextColor={Colors.textGhost}
+            cursorColor={Colors.lime}
+            selectionHandleColor={Colors.lime}
             autoFocus
           />
         </View>
       )}
 
       {creatingFolder && (
-        <View style={styles.searchWrap}>
+        <View style={[styles.searchWrap, styles.folderRow]}>
           <TextInput
-            style={styles.searchInput}
+            style={[styles.searchInput, styles.folderInput]}
             value={newFolderName}
             onChangeText={setNewFolderName}
             placeholder="Folder name"
-            placeholderTextColor="rgba(255,255,255,0.3)"
+            placeholderTextColor={Colors.textGhost}
+            cursorColor={Colors.lime}
+            selectionHandleColor={Colors.lime}
             autoFocus
-            onSubmitEditing={() => newFolderName.trim() && createFolder.mutate(newFolderName.trim())}
+            onSubmitEditing={submitFolder}
             returnKeyType="done"
           />
+          <IconButton accent onPress={submitFolder} disabled={!newFolderName.trim() || createFolder.isPending} accessibilityLabel="Create folder">
+            <IconCheck size={16} color={Colors.limeText} />
+          </IconButton>
+          <IconButton onPress={closeFolderBox} accessibilityLabel="Cancel">
+            <IconX size={16} />
+          </IconButton>
         </View>
       )}
 
@@ -150,19 +209,34 @@ export default function FilesScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
-          <RefreshControl refreshing={files.isFetching} onRefresh={() => files.refetch()} tintColor={Colors.lime} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await Promise.all([files.refetch(), folders.refetch()]);
+              setRefreshing(false);
+            }}
+            tintColor={Colors.lime}
+            colors={[Colors.limeText]}
+            progressBackgroundColor={Colors.lime}
+          />
         }>
         <View style={styles.chips}>
           {FILTERS.map((f) => (
             <FilterChip key={f.label} label={f.label} active={filter === f.value} onPress={() => setFilter(f.value)} />
           ))}
-          {selectedFolder && (
-            <FilterChip label={`${selectedFolder.name} ✕`} active onPress={() => setSelectedFolder(null)} />
-          )}
         </View>
 
-        {!selectedFolder && (
+        {selectedFolder && (
+          <Pressable style={styles.crumb} onPress={() => setSelectedFolder(null)} hitSlop={8} accessibilityRole="button">
+            <IconArrowLeft size={16} color={Colors.lime} />
+            <Text style={styles.crumbText}>All files</Text>
+          </Pressable>
+        )}
+
+        {!selectedFolder && !search && !filter && (
           <View>
             <SectionHeader title="Folders" />
             {folders.isLoading ? (
@@ -174,39 +248,39 @@ export default function FilesScreen() {
                     key={f.id}
                     icon={<IconFolder size={18} />}
                     name={f.name}
-                    meta="Tap to open"
+                    meta="Folder"
                     onPress={() => setSelectedFolder({ id: f.id, name: f.name })}
                   />
                 ))}
               </View>
             ) : (
-              <Text style={styles.emptyText}>No folders yet.</Text>
+              <Text style={styles.emptyText}>{folders.isError ? 'Couldn’t load your folders.' : 'No folders yet. Tap + to make one.'}</Text>
             )}
           </View>
         )}
 
         <View>
-          <SectionHeader title={selectedFolder ? selectedFolder.name : 'Recent files'} />
+          <SectionHeader title={selectedFolder ? selectedFolder.name : 'Files'} />
           {files.isLoading ? (
             <ActivityIndicator color={Colors.lime} />
           ) : files.isError ? (
             <View>
-              <Text style={styles.emptyText}>Unable to load files.</Text>
+              <Text style={styles.emptyText}>{files.error.message}</Text>
               <Pressable onPress={() => files.refetch()}>
-                <Text style={styles.retryText}>Retry</Text>
+                <Text style={styles.retryText}>Try again</Text>
               </Pressable>
             </View>
-          ) : files.data?.data.length ? (
+          ) : items.length ? (
             <View style={styles.list}>
-              {files.data.data.map((f) => {
+              {items.map((f) => {
                 const Icon = iconForFile(f);
                 return (
                   <ListItem
                     key={f.id}
-                    icon={<Icon size={18} color={f.isFavorite ? Colors.limeText : undefined} />}
+                    icon={<Icon size={18} color={f.isFavorite ? Colors.limeText : Colors.text} />}
                     solid={f.isFavorite}
                     name={f.name}
-                    meta={`${formatBytes(f.size)} · ${new Date(f.createdAt).toLocaleDateString()}`}
+                    meta={`${formatBytes(f.size)} · ${formatDay(f.createdAt)}`}
                     trailing="kebab"
                     onPress={() => router.push({ pathname: '/files/[id]', params: { id: f.id } })}
                     onLongPress={() => openActions(f)}
@@ -214,10 +288,15 @@ export default function FilesScreen() {
                   />
                 );
               })}
+              {files.hasNextPage && (
+                <Pressable onPress={() => files.fetchNextPage()} disabled={files.isFetchingNextPage} style={styles.more} accessibilityRole="button">
+                  <Text style={styles.moreText}>{files.isFetchingNextPage ? 'Loading…' : 'Show more'}</Text>
+                </Pressable>
+              )}
             </View>
           ) : (
             <Text style={styles.emptyText}>
-              {search ? `No files match “${search}”.` : 'No files yet — upload one to get started.'}
+              {search ? `No files match “${search}”.` : filter ? 'No files of this kind yet.' : 'No files yet. Tap + to add one.'}
             </Text>
           )}
         </View>
@@ -241,13 +320,13 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: Fonts.extraBold,
-    fontSize: 21,
-    letterSpacing: -0.4,
+    fontSize: 25,
+    letterSpacing: -0.5,
     color: Colors.text,
   },
   subtitle: {
     fontFamily: Fonts.medium,
-    fontSize: 11,
+    fontSize: 13,
     color: Colors.textMuted,
     marginTop: 3,
   },
@@ -267,16 +346,44 @@ const styles = StyleSheet.create({
     borderColor: Colors.fieldBorder,
     color: Colors.text,
     paddingHorizontal: 14,
+    paddingVertical: 0,
     fontFamily: Fonts.medium,
-    fontSize: 13,
+    fontSize: 15,
+  },
+  folderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  folderInput: {
+    flex: 1,
   },
   scroll: {
     flex: 1,
-    paddingHorizontal: Spacing.four - 6,
   },
   scrollContent: {
+    paddingHorizontal: Spacing.four - 6,
     gap: 18,
     paddingBottom: Spacing.four,
+  },
+  crumb: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  crumbText: {
+    fontFamily: Fonts.semiBold,
+    fontSize: 15,
+    color: Colors.lime,
+  },
+  more: {
+    alignItems: 'center',
+    paddingVertical: 14,
+  },
+  moreText: {
+    fontFamily: Fonts.semiBold,
+    fontSize: 15,
+    color: Colors.lime,
   },
   chips: {
     flexDirection: 'row',
@@ -288,13 +395,13 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontFamily: Fonts.medium,
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.textMuted,
-    lineHeight: 18,
+    lineHeight: 21,
   },
   retryText: {
     fontFamily: Fonts.semiBold,
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: Colors.lime,
     marginTop: 8,
   },

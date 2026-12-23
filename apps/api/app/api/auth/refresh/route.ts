@@ -36,6 +36,16 @@ export async function POST(req: NextRequest) {
       throw new ApiError(401, 'UNAUTHORIZED', 'Refresh token expired');
     }
 
+    // Everything that can fail comes before the swap: once the old token is
+    // revoked, a phone that never got the new one looks like a thief.
+    const { data: profile, error: profileErr } = await admin
+      .from('profiles')
+      .select('email')
+      .eq('user_id', session.user_id)
+      .maybeSingle();
+    if (profileErr) throw new ApiError(500, 'DB_ERROR', profileErr.message);
+    const { token: accessToken, expiresIn } = await signAccessToken(session.user_id);
+
     const { token: newRefreshToken, hash: newHash } = generateRefreshToken();
     const newExpiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_SECONDS * 1000).toISOString();
 
@@ -50,9 +60,6 @@ export async function POST(req: NextRequest) {
       .from('auth_sessions')
       .update({ revoked_at: new Date().toISOString(), replaced_by: newSession.id })
       .eq('id', session.id);
-
-    const { token: accessToken, expiresIn } = await signAccessToken(session.user_id);
-    const { data: profile } = await admin.from('profiles').select('email').eq('user_id', session.user_id).maybeSingle();
 
     const body = AuthTokens.parse({
       accessToken,

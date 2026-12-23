@@ -1,10 +1,12 @@
 import { Redirect, Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconBot, IconCalculator, IconFolder, IconHome, IconPencil } from '@/components/icon';
 import { useSession } from '@/stores/session';
 import { Colors, Fonts } from '@/constants/theme';
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
   // accessToken is the real gate: it only gets set after a successful
   // verify-email or a successful passcode/biometric unlock (which itself
   // calls /api/auth/refresh). Redirecting to /login is safe even for a
@@ -18,17 +20,19 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: Colors.lime,
-        tabBarInactiveTintColor: 'rgba(255,255,255,0.4)',
+        tabBarInactiveTintColor: Colors.textFaint,
         tabBarStyle: {
           backgroundColor: Colors.tabbar,
           borderTopColor: Colors.panelBorder,
           borderTopWidth: 1,
-          height: 66,
+          // Android draws the app behind its navigation bar, so leave room for it.
+          height: 64 + insets.bottom,
+          paddingBottom: insets.bottom,
           paddingTop: 8,
         },
         tabBarLabelStyle: {
           fontFamily: Fonts.semiBold,
-          fontSize: 9.5,
+          fontSize: 12,
         },
         tabBarItemStyle: {
           paddingTop: 0,

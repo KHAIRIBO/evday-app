@@ -14,7 +14,7 @@ export function SegmentedControl({ options, value, onChange }: SegmentedControlP
       {options.map((opt) => {
         const on = opt === value;
         return (
-          <Pressable key={opt} style={[styles.opt, on && styles.optOn]} onPress={() => onChange(opt)}>
+          <Pressable key={opt} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.opt, on && styles.optOn]} onPress={() => onChange(opt)}>
             <Text style={[styles.label, on && styles.labelOn]}>{opt}</Text>
           </Pressable>
         );
@@ -42,7 +42,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: Fonts.semiBold,
-    fontSize: 12,
+    fontSize: 14,
     color: 'rgba(255,255,255,0.6)',
   },
   labelOn: {

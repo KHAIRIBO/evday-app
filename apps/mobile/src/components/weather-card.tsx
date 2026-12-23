@@ -2,12 +2,12 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { IconDroplet, IconMapPin, IconWind } from '@/components/icon';
+import { IconCheck, IconDroplet, IconMapPin, IconWind, IconX } from '@/components/icon';
 import { Colors, Fonts, Radii } from '@/constants/theme';
-import { setManualCity } from '@/features/location';
 import { useWeather } from '@/features/use-weather';
 import { WeatherIcon } from '@/features/weather-icon';
 
+import { IconButton } from './ui/icon-button';
 import { Panel } from './ui/panel';
 
 function minutesAgo(iso?: string) {
@@ -17,39 +17,80 @@ function minutesAgo(iso?: string) {
   return `${mins} min ago`;
 }
 
+export function CityForm({ initial = '', onSave, onClose }: { initial?: string; onSave: (city: string) => Promise<void>; onClose: () => void }) {
+  const [city, setCity] = useState(initial);
+
+  async function save() {
+    if (!city.trim()) return;
+    await onSave(city);
+    onClose();
+  }
+
+  return (
+    <View style={styles.cityRow}>
+      <TextInput
+        style={styles.locationInput}
+        value={city}
+        onChangeText={setCity}
+        placeholder="Enter your city (e.g. Tunis)"
+        placeholderTextColor={Colors.textGhost}
+        cursorColor={Colors.lime}
+        selectionHandleColor={Colors.lime}
+        autoFocus
+        returnKeyType="done"
+        onSubmitEditing={save}
+      />
+      <IconButton accessibilityLabel="Save city" onPress={save} disabled={!city.trim()} accent>
+        <IconCheck size={16} color={Colors.limeText} />
+      </IconButton>
+      <IconButton accessibilityLabel="Cancel" onPress={onClose}>
+        <IconX size={16} />
+      </IconButton>
+    </View>
+  );
+}
+
 export function WeatherCard() {
   const router = useRouter();
   const weather = useWeather();
-  const [settingLocation, setSettingLocation] = useState(false);
-  const [cityInput, setCityInput] = useState('');
+  const [editingCity, setEditingCity] = useState(false);
+  const [locating, setLocating] = useState(false);
+
+  // The phone's own location first; typing a city is for when that can't be used.
+  async function chooseLocation() {
+    setLocating(true);
+    const found = await weather.locate();
+    setLocating(false);
+    if (!found) setEditingCity(true);
+  }
 
   if (weather.isLoading) return <WeatherCardSkeleton />;
 
-  if (weather.needsLocation) {
+  if (editingCity) {
     return (
       <Panel style={styles.card}>
-        {settingLocation ? (
-          <TextInput
-            style={styles.locationInput}
-            value={cityInput}
-            onChangeText={setCityInput}
-            placeholder="Enter your city (e.g. Tunis)"
-            placeholderTextColor="rgba(255,255,255,0.3)"
-            autoFocus
-            returnKeyType="done"
-            onSubmitEditing={async () => {
-              if (!cityInput.trim()) return;
-              await setManualCity(cityInput.trim());
-              await weather.refreshLocation();
-              setSettingLocation(false);
-            }}
-          />
-        ) : (
-          <Pressable style={styles.promptRow} onPress={() => setSettingLocation(true)}>
-            <IconMapPin size={18} color={Colors.textFaint} />
-            <Text style={styles.promptText}>Set your location to see the weather</Text>
-          </Pressable>
-        )}
+        <CityForm initial={weather.city} onSave={weather.setCity} onClose={() => setEditingCity(false)} />
+      </Panel>
+    );
+  }
+
+  if (weather.needsLocation || weather.cityNotFound) {
+    return (
+      <Panel style={styles.card}>
+        <Pressable
+          style={styles.promptRow}
+          onPress={weather.cityNotFound ? () => setEditingCity(true) : chooseLocation}
+          disabled={locating}
+          accessibilityRole="button">
+          <IconMapPin size={18} color={Colors.textFaint} />
+          <Text style={styles.promptText}>
+            {weather.cityNotFound
+              ? `Couldn’t find “${weather.city}”. Tap to change the city.`
+              : locating
+                ? 'Finding your location…'
+                : 'Set your location to see the weather'}
+          </Text>
+        </Pressable>
       </Panel>
     );
   }
@@ -58,7 +99,7 @@ export function WeatherCard() {
     return (
       <Pressable onPress={() => weather.refresh()}>
         <Panel style={styles.card}>
-          <Text style={styles.errorText}>Couldn’t load weather — tap to retry</Text>
+          <Text style={styles.errorText}>Couldn’t load the weather. Tap to try again.</Text>
         </Panel>
       </Pressable>
     );
@@ -79,7 +120,7 @@ export function WeatherCard() {
                 <Text style={styles.condition}>{w.condition}</Text>
               </View>
               <Text style={styles.meta}>
-                {w.city} · H {w.highC}° L {w.lowC}°
+                {w.city}, {w.lowC}° to {w.highC}°
               </Text>
             </View>
           </View>
@@ -151,12 +192,12 @@ const styles = StyleSheet.create({
   },
   condition: {
     fontFamily: Fonts.semiBold,
-    fontSize: 12,
+    fontSize: 14,
     color: 'rgba(255,255,255,0.7)',
   },
   meta: {
     fontFamily: Fonts.medium,
-    fontSize: 10.5,
+    fontSize: 12.5,
     color: Colors.textFaint,
     marginTop: 2,
   },
@@ -171,12 +212,12 @@ const styles = StyleSheet.create({
   },
   statText: {
     fontFamily: Fonts.semiBold,
-    fontSize: 11,
+    fontSize: 13,
     color: 'rgba(255,255,255,0.65)',
   },
   offlineText: {
     fontFamily: Fonts.medium,
-    fontSize: 9.5,
+    fontSize: 12,
     color: Colors.textGhost,
     marginTop: 8,
   },
@@ -186,24 +227,32 @@ const styles = StyleSheet.create({
     gap: 9,
   },
   promptText: {
+    flexShrink: 1,
     fontFamily: Fonts.medium,
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.textMuted,
   },
+  cityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   locationInput: {
-    height: 36,
+    flex: 1,
+    height: 42,
     borderRadius: Radii.md,
     backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
     borderColor: Colors.fieldBorder,
     color: Colors.text,
     paddingHorizontal: 12,
+    paddingVertical: 0,
     fontFamily: Fonts.medium,
-    fontSize: 12.5,
+    fontSize: 14.5,
   },
   errorText: {
     fontFamily: Fonts.medium,
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.textMuted,
     textAlign: 'center',
   },

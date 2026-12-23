@@ -10,7 +10,7 @@ type ListItemProps = {
   solid?: boolean;
   name: string;
   meta: string;
-  trailing?: 'chevron' | 'kebab';
+  trailing?: 'chevron' | 'kebab' | 'none';
   onPress?: () => void;
   /** Long-press anywhere on the row — kept as a fallback gesture. */
   onLongPress?: () => void;
@@ -20,9 +20,13 @@ type ListItemProps = {
   onKebabPress?: () => void;
 };
 
-export function ListItem({ icon, solid, name, meta, trailing = 'chevron', onPress, onLongPress, onKebabPress }: ListItemProps) {
+export function ListItem({ icon, solid, name, meta, onPress, trailing = onPress ? 'chevron' : 'none', onLongPress, onKebabPress }: ListItemProps) {
   return (
-    <Pressable style={styles.row} onPress={onPress} onLongPress={onLongPress}>
+    <Pressable
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      disabled={!onPress && !onLongPress}>
       <View style={[styles.thumb, solid && styles.thumbSolid]}>{icon}</View>
       <View style={styles.text}>
         <Text style={styles.name} numberOfLines={1}>
@@ -32,11 +36,11 @@ export function ListItem({ icon, solid, name, meta, trailing = 'chevron', onPres
           {meta}
         </Text>
       </View>
-      {trailing === 'chevron' ? (
+      {trailing === 'none' ? null : trailing === 'chevron' ? (
         <IconChevronRight />
       ) : onKebabPress ? (
-        <Pressable onPress={onKebabPress} hitSlop={10} style={styles.kebabHit}>
-          <IconMoreVertical />
+        <Pressable onPress={onKebabPress} hitSlop={12} style={styles.kebabHit} accessibilityRole="button" accessibilityLabel={`More actions for ${name}`}>
+          <IconMoreVertical color={Colors.textFaint} />
         </Pressable>
       ) : (
         <IconMoreVertical />
@@ -57,6 +61,9 @@ const styles = StyleSheet.create({
     borderColor: Colors.panelBorderSoft,
     borderRadius: Radii.xl,
   },
+  pressed: {
+    backgroundColor: '#282828',
+  },
   thumb: {
     width: 40,
     height: 40,
@@ -73,13 +80,13 @@ const styles = StyleSheet.create({
   },
   name: {
     fontFamily: Fonts.semiBold,
-    fontSize: 13,
+    fontSize: 15,
     color: Colors.text,
   },
   meta: {
     fontFamily: Fonts.medium,
-    fontSize: 10.5,
-    color: 'rgba(255,255,255,0.45)',
+    fontSize: 12.5,
+    color: Colors.textFaint,
     marginTop: 2,
   },
   kebabHit: {

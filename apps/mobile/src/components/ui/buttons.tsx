@@ -8,7 +8,8 @@ type ButtonProps = PressableProps & { label: string; icon?: ReactNode; children?
 export function LimeButton({ label, icon, children, style, disabled, ...rest }: ButtonProps) {
   return (
     <Pressable
-      style={(state) => [styles.lime, disabled && styles.disabled, typeof style === 'function' ? style(state) : style]}
+      accessibilityRole="button"
+      style={(state) => [styles.lime, state.pressed && styles.pressed, disabled && styles.disabled, typeof style === 'function' ? style(state) : style]}
       disabled={disabled}
       {...rest}>
       <Text style={styles.limeLabel}>{label}</Text>
@@ -20,7 +21,8 @@ export function LimeButton({ label, icon, children, style, disabled, ...rest }: 
 export function GhostButton({ label, icon, children, style, disabled, ...rest }: ButtonProps) {
   return (
     <Pressable
-      style={(state) => [styles.ghost, disabled && styles.disabled, typeof style === 'function' ? style(state) : style]}
+      accessibilityRole="button"
+      style={(state) => [styles.ghost, state.pressed && styles.pressed, disabled && styles.disabled, typeof style === 'function' ? style(state) : style]}
       disabled={disabled}
       {...rest}>
       <Text style={styles.ghostLabel}>{label}</Text>
@@ -31,7 +33,7 @@ export function GhostButton({ label, icon, children, style, disabled, ...rest }:
 
 const styles = StyleSheet.create({
   lime: {
-    height: 50,
+    height: 54,
     borderRadius: Radii.xl,
     backgroundColor: Colors.lime,
     flexDirection: 'row',
@@ -42,11 +44,11 @@ const styles = StyleSheet.create({
   },
   limeLabel: {
     fontFamily: Fonts.bold,
-    fontSize: 13,
+    fontSize: 15,
     color: Colors.limeText,
   },
   ghost: {
-    height: 50,
+    height: 54,
     borderRadius: Radii.xl,
     backgroundColor: 'transparent',
     borderWidth: 1,
@@ -59,8 +61,11 @@ const styles = StyleSheet.create({
   },
   ghostLabel: {
     fontFamily: Fonts.semiBold,
-    fontSize: 13,
+    fontSize: 15,
     color: 'rgba(255,255,255,0.75)',
+  },
+  pressed: {
+    opacity: 0.8,
   },
   disabled: {
     opacity: 0.45,

@@ -38,7 +38,7 @@ const styles = StyleSheet.create({
   },
   delta: {
     fontFamily: Fonts.bold,
-    fontSize: 10,
+    fontSize: 12.5,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
@@ -59,7 +59,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: Fonts.medium,
-    fontSize: 10,
+    fontSize: 12.5,
     color: Colors.textMuted,
     marginTop: 5,
   },

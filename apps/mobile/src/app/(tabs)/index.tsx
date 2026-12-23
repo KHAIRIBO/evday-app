@@ -1,17 +1,17 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
-import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { activityApi } from '@/api/activity';
 import { analyticsApi, type AnalyticsPeriod } from '@/api/analytics';
 import { ocrApi } from '@/api/ocr';
 import {
-    IconBell,
     IconBot,
     IconCamera,
+    IconCheck,
     IconDatabase,
     IconFileText,
     IconImage,
@@ -22,6 +22,7 @@ import {
     IconUpload,
     IconUser,
 } from '@/components/icon';
+import { showDialog } from '@/components/ui/dialog';
 import { IconButton } from '@/components/ui/icon-button';
 import { ListItem } from '@/components/ui/list-item';
 import { Panel } from '@/components/ui/panel';
@@ -31,22 +32,27 @@ import { SegmentedControl } from '@/components/ui/segmented';
 import { StatCard } from '@/components/ui/stat-card';
 import { WeatherCard } from '@/components/weather-card';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
-import { captureFromCamera, pickDocument, pickFromLibrary, saveToDeviceLibrary, useUploadMutation } from '@/features/upload';
-import type { ActivityLogRecordT } from '@workspace/shared/schema';
+import { formatBytes, formatDay, parseDay } from '@/lib/format';
+import { notesApi } from '@/api/notes';
+import {
+  alertProblem,
+  allowed,
+  captureFromCamera,
+  datedName,
+  lostPhoto,
+  pickDocument,
+  pickFromLibrary,
+  saveToDeviceLibrary,
+  useUploadMutation,
+  type PickedAsset,
+} from '@/features/upload';
+import type { ActivityLogRecordT, FileRecordT } from '@workspace/shared/schema';
 
 const PERIODS: { label: string; value: AnalyticsPeriod }[] = [
   { label: 'Week', value: 'week' },
   { label: 'Month', value: 'month' },
   { label: 'Year', value: 'year' },
 ];
-
-function formatBytes(bytes: number) {
-  if (bytes === 0) return '0 GB';
-  const gb = bytes / 1024 ** 3;
-  if (gb >= 1) return `${gb.toFixed(1)} GB`;
-  const mb = bytes / 1024 ** 2;
-  return `${mb.toFixed(0)} MB`;
-}
 
 const KIND_LABEL: Record<string, string> = { image: 'Images', document: 'Docs', video: 'Video', other: 'Other' };
 
@@ -57,20 +63,25 @@ const ACTION_META: Record<string, { icon: typeof IconFileText; label: string }> 
   assistant_reply: { icon: IconBot, label: 'AI chat' },
 };
 
+/** Weekday letters for a week, every fifth day of a month, month initials for a year. */
+function barLabel(bars: number, date: string, index: number) {
+  const d = parseDay(date);
+  if (bars === 12) return d.toLocaleDateString(undefined, { month: 'narrow' });
+  if (bars > 12) return index % 5 === 0 ? String(d.getDate()) : ' ';
+  return d.toLocaleDateString(undefined, { weekday: 'narrow' });
+}
+
 function describeActivity(log: ActivityLogRecordT) {
   const meta = ACTION_META[log.action] ?? { icon: IconFileText, label: log.action };
   const name = (log.metadata?.name as string | undefined) ?? meta.label;
   const time = new Date(log.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return { Icon: meta.icon, name, meta: `${meta.label} · ${time}` };
+  return { Icon: meta.icon, name, meta: name === meta.label ? time : `${meta.label} · ${time}` };
 }
 
 function groupByDay(logs: ActivityLogRecordT[]) {
-  const today = new Date().toDateString();
-  const yesterday = new Date(Date.now() - 86_400_000).toDateString();
   const groups: { title: string; items: ActivityLogRecordT[] }[] = [];
   for (const log of logs) {
-    const day = new Date(log.createdAt).toDateString();
-    const title = day === today ? 'Today' : day === yesterday ? 'Yesterday' : new Date(log.createdAt).toLocaleDateString();
+    const title = formatDay(log.createdAt);
     let group = groups.find((g) => g.title === title);
     if (!group) {
       group = { title, items: [] };
@@ -83,15 +94,21 @@ function groupByDay(logs: ActivityLogRecordT[]) {
 
 export default function HomeScreen() {
   const router = useRouter();
+  const qc = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
   const [period, setPeriod] = useState<AnalyticsPeriod>('week');
   const upload = useUploadMutation();
+  const [added, setAdded] = useState<FileRecordT | null>(null);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(recorder);
   const [scanning, setScanning] = useState(false);
+  const [creatingNote, setCreatingNote] = useState(false);
 
   const analytics = useQuery({
     queryKey: ['analytics', period],
     queryFn: () => analyticsApi.summary(period),
+    // Keep the last numbers up while another period loads, instead of collapsing the page.
+    placeholderData: keepPreviousData,
   });
   const activity = useQuery({
     queryKey: ['activity'],
@@ -100,66 +117,88 @@ export default function HomeScreen() {
 
   const maxCount = useMemo(() => Math.max(1, ...(analytics.data?.activity.map((a) => a.count) ?? [1])), [analytics.data]);
   const activityGroups = useMemo(() => groupByDay(activity.data ?? []), [activity.data]);
+  const totalActions = (analytics.data?.activity ?? []).reduce((sum, a) => sum + a.count, 0);
   const usedPct = analytics.data ? Math.min(100, Math.round((analytics.data.storageUsed / (analytics.data.storageQuota || 1)) * 100)) : 0;
 
+  /** Uploads what was picked and shows it under the buttons; the recent list is further down the page. */
+  async function add(pick: () => Promise<PickedAsset | null>) {
+    try {
+      const asset = await pick();
+      if (!asset) return null;
+      setAdded(null);
+      setAdded(await upload.mutateAsync({ asset }));
+      return asset;
+    } catch (e) {
+      alertProblem('Couldn’t add the file', e);
+      return null;
+    }
+  }
+
+  useEffect(() => {
+    void add(lostPhoto);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Moving on to another screen clears the "added" line.
+  useFocusEffect(useCallback(() => () => setAdded(null), []));
+
   async function handleCamera() {
-    try {
-      const asset = await captureFromCamera();
-      if (!asset) return;
-      await upload.mutateAsync({ asset });
-      // Best-effort: also save the photo to the device's own camera roll,
-      // not just upload it into the app. A denied/failed gallery write
-      // shouldn't surface as an upload failure — the file already
-      // uploaded fine either way.
-      void saveToDeviceLibrary(asset.uri, asset.name);
-    } catch (e) {
-      Alert.alert('Camera', e instanceof Error ? e.message : 'Could not capture photo');
-    }
+    const asset = await add(captureFromCamera);
+    // Best-effort: also save the photo to the device's own camera roll,
+    // not just upload it into the app. A denied/failed gallery write
+    // shouldn't surface as an upload failure — the file already
+    // uploaded fine either way.
+    if (asset) void saveToDeviceLibrary(asset.uri, asset.name);
   }
 
-  async function handleUpload() {
-    try {
-      const asset = await pickDocument();
-      if (!asset) return;
-      await upload.mutateAsync({ asset });
-    } catch (e) {
-      Alert.alert('Upload', e instanceof Error ? e.message : 'Could not upload file');
-    }
-  }
-
-  async function handleMedia() {
-    try {
-      const asset = await pickFromLibrary();
-      if (!asset) return;
-      await upload.mutateAsync({ asset });
-    } catch (e) {
-      Alert.alert('Media', e instanceof Error ? e.message : 'Could not upload from your library');
-    }
+  async function stopRecording(): Promise<PickedAsset> {
+    await recorder.stop();
+    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+    if (!recorder.uri) throw new Error('The recording is empty. Try again.');
+    return { uri: recorder.uri, name: datedName('Recording', 'audio/m4a'), mimeType: 'audio/m4a' };
   }
 
   async function handleAudio() {
     // Tap once to start, tap again to stop and upload — a real recorder,
     // not a placeholder, using the device microphone via expo-audio.
     if (recorderState.isRecording) {
-      try {
-        await recorder.stop();
-        const uri = recorder.uri;
-        if (!uri) throw new Error('Recording produced no file');
-        await upload.mutateAsync({ asset: { uri, name: `audio-${Date.now()}.m4a`, mimeType: 'audio/m4a' } });
-      } catch (e) {
-        Alert.alert('Audio', e instanceof Error ? e.message : 'Could not save recording');
-      }
+      await add(stopRecording);
       return;
     }
     try {
-      const status = await AudioModule.requestRecordingPermissionsAsync();
-      if (!status.granted) throw new Error('Microphone permission denied');
+      if (!allowed(await AudioModule.requestRecordingPermissionsAsync(), 'the microphone')) return;
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
       recorder.record();
     } catch (e) {
-      Alert.alert('Audio', e instanceof Error ? e.message : 'Could not start recording');
+      alertProblem('Couldn’t start recording', e);
     }
+  }
+
+  async function createNote(title: string, content?: string) {
+    if (creatingNote) return;
+    setCreatingNote(true);
+    try {
+      const note = await notesApi.create({ title, content });
+      qc.setQueryData(['notes', note.id], note);
+      qc.invalidateQueries({ queryKey: ['notes'], exact: true });
+      qc.invalidateQueries({ queryKey: ['activity'] });
+      qc.invalidateQueries({ queryKey: ['analytics'] });
+      router.push({ pathname: '/notes/[id]', params: { id: note.id } });
+    } catch (e) {
+      showDialog('Couldn’t create a note', e instanceof Error ? e.message : 'Try again.');
+    } finally {
+      setCreatingNote(false);
+    }
+  }
+
+  /** Undefined when there's nothing left to open, so the row shows no arrow. */
+  function openFor(log: ActivityLogRecordT) {
+    const id = log.resourceId;
+    if (log.action === 'file_upload' && id) return () => router.push({ pathname: '/files/[id]', params: { id } });
+    if (log.action === 'note_created' && id) return () => router.push({ pathname: '/notes/[id]', params: { id } });
+    if (log.action === 'assistant_reply') return () => router.navigate('/(tabs)/assistant');
+    return undefined;
   }
 
   async function handleScan() {
@@ -177,34 +216,41 @@ export default function HomeScreen() {
       const asset = await captureFromCamera();
       if (!asset) return;
       setScanning(true);
-      const file = await upload.mutateAsync({ asset });
+      setAdded(null);
+      const file = await upload.mutateAsync({ asset: { ...asset, name: datedName('Scan', asset.mimeType) } });
       const result = await ocrApi.process(file.id);
-      Alert.alert(
-        'Scan complete',
-        result.extractedText?.trim() ? result.extractedText.slice(0, 500) : 'No text was found in the photo.',
-      );
+      // Only now does the file belong under "Scans".
+      qc.invalidateQueries({ queryKey: ['files'] });
+      const text = result.extractedText?.trim();
+      if (!text) {
+        showDialog('No text found', 'The photo is saved in your files. For a scan, move closer and keep the page flat and well lit.');
+        return;
+      }
+      showDialog('Scan complete', text.length > 300 ? `${text.slice(0, 300)}…` : text, [
+        { text: 'Done', style: 'cancel' },
+        { text: 'Save as note', onPress: () => createNote('Scanned text', text) },
+      ]);
     } catch (e) {
-      Alert.alert('Scan', e instanceof Error ? e.message : 'Could not scan document');
+      alertProblem('Couldn’t scan', e);
     } finally {
       setScanning(false);
     }
   }
 
+  const status = upload.status ?? (scanning ? 'Reading the text…' : null);
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.title}>Overview</Text>
-          <Text style={styles.subtitle}>{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</Text>
+          <Text style={styles.title}>Home</Text>
+          <Text style={styles.subtitle}>{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
         </View>
         <View style={styles.headerActions}>
-          <IconButton>
+          <IconButton onPress={() => router.navigate({ pathname: '/(tabs)/files', params: { search: String(Date.now()) } })} accessibilityLabel="Search files">
             <IconSearch size={18} />
           </IconButton>
-          <IconButton>
-            <IconBell size={18} />
-          </IconButton>
-          <IconButton onPress={() => router.push('/profile')}>
+          <IconButton onPress={() => router.push('/profile')} accessibilityLabel="Profile">
             <IconUser size={18} />
           </IconButton>
         </View>
@@ -214,23 +260,53 @@ export default function HomeScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
-            refreshing={analytics.isFetching || activity.isFetching}
-            onRefresh={() => {
-              analytics.refetch();
-              activity.refetch();
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await Promise.all([analytics.refetch(), activity.refetch()]);
+              setRefreshing(false);
             }}
+            colors={[Colors.limeText]}
+            progressBackgroundColor={Colors.lime}
             tintColor={Colors.lime}
           />
         }>
-        <SegmentedControl
-          options={PERIODS.map((p) => p.label)}
-          value={PERIODS.find((p) => p.value === period)?.label ?? 'Week'}
-          onChange={(label) => setPeriod(PERIODS.find((p) => p.label === label)?.value ?? 'week')}
-        />
-
         <WeatherCard />
+
+        <View>
+          <SectionHeader title="Quick actions" />
+          <View style={styles.quickGrid}>
+            <QuickAction icon={<IconCamera />} label="Camera" onPress={handleCamera} />
+            <QuickAction icon={<IconImage />} label="Photos" onPress={() => add(pickFromLibrary)} />
+            <QuickAction icon={<IconUpload />} label="Upload file" onPress={() => add(pickDocument)} />
+            <QuickAction
+              icon={<IconMic color={recorderState.isRecording ? Colors.danger : '#fff'} />}
+              label={recorderState.isRecording ? 'Stop' : 'Record'}
+              onPress={handleAudio}
+            />
+            <QuickAction icon={<IconScan />} label={scanning ? 'Scanning…' : 'Scan'} onPress={handleScan} />
+            <QuickAction icon={<IconPencil size={19} />} label="New note" onPress={() => createNote('Untitled Note')} />
+          </View>
+          {recorderState.isRecording && <Text style={styles.recordingText}>Recording. Tap Stop to save it to your files.</Text>}
+          {status && <Text style={styles.uploadingText}>{status}</Text>}
+          {added && (
+            <View style={styles.added} accessibilityLiveRegion="polite">
+              <ListItem
+                icon={<IconCheck size={18} color={Colors.lime} />}
+                name={added.name}
+                meta="Added to your files"
+                onPress={() => router.push({ pathname: '/files/[id]', params: { id: added.id } })}
+              />
+            </View>
+          )}
+        </View>
+
+        <View style={styles.usageHead}>
+          <SectionHeader title="Your usage" />
+        </View>
 
         {analytics.isLoading ? (
           <Panel style={styles.centerPanel}>
@@ -238,14 +314,14 @@ export default function HomeScreen() {
           </Panel>
         ) : analytics.isError ? (
           <Panel style={styles.centerPanel}>
-            <Text style={styles.errorText}>Unable to load your overview</Text>
+            <Text style={styles.errorText}>{analytics.error.message}</Text>
             <Pressable onPress={() => analytics.refetch()}>
-              <Text style={styles.retryText}>Retry</Text>
+              <Text style={styles.retryText}>Try again</Text>
             </Pressable>
           </Panel>
         ) : (
           <>
-            <Panel variant="lime" style={{ marginTop: 14 }}>
+            <Panel variant="lime">
               <View style={styles.storageTop}>
                 <View>
                   <Text style={styles.storageVal}>{formatBytes(analytics.data!.storageUsed)}</Text>
@@ -269,7 +345,13 @@ export default function HomeScreen() {
               )}
             </Panel>
 
-            <View style={styles.statRow}>
+            <SegmentedControl
+              options={PERIODS.map((p) => p.label)}
+              value={PERIODS.find((p) => p.value === period)?.label ?? 'Week'}
+              onChange={(label) => setPeriod(PERIODS.find((p) => p.label === label)?.value ?? 'week')}
+            />
+
+            <View style={[styles.statRow, analytics.isPlaceholderData && styles.updating]}>
               <StatCard
                 icon={<IconFileText size={17} />}
                 delta={`${analytics.data!.filesDelta >= 0 ? '+' : ''}${analytics.data!.filesDelta}`}
@@ -286,16 +368,16 @@ export default function HomeScreen() {
               />
             </View>
 
-            <Panel>
+            <Panel style={analytics.isPlaceholderData && styles.updating}>
               <View style={styles.activityTop}>
                 <View>
                   <Text style={styles.activityTitle}>Activity</Text>
                   <Text style={styles.activitySubtitle}>
-                    {analytics.data!.activity.reduce((sum, a) => sum + a.count, 0)} actions
+                    {totalActions === 1 ? '1 action' : `${totalActions} actions`}
                   </Text>
                 </View>
               </View>
-              <View style={styles.bars}>
+              <View style={[styles.bars, analytics.data!.activity.length > 12 && styles.barsTight]}>
                 {analytics.data!.activity.map((a, i) => {
                   const pct = Math.round((a.count / maxCount) * 100);
                   return (
@@ -303,8 +385,8 @@ export default function HomeScreen() {
                       <View style={styles.barTrack}>
                         <View style={[styles.bar, { height: `${Math.max(pct, 4)}%` }, pct === 100 && a.count > 0 && styles.barOn]} />
                       </View>
-                      <Text style={styles.barLbl}>
-                        {period === 'year' ? a.date.slice(5, 7) : new Date(a.date).toLocaleDateString(undefined, { weekday: 'narrow' })}
+                      <Text style={styles.barLbl} numberOfLines={1}>
+                        {barLabel(analytics.data!.activity.length, a.date, i)}
                       </Text>
                     </View>
                   );
@@ -314,29 +396,10 @@ export default function HomeScreen() {
           </>
         )}
 
-        <View>
-          <SectionHeader title="Quick actions" />
-          <View style={styles.quickGrid}>
-            <QuickAction icon={<IconCamera />} label="Camera" onPress={handleCamera} />
-            <QuickAction icon={<IconImage />} label="Media" onPress={handleMedia} />
-            <QuickAction icon={<IconUpload />} label="Upload" onPress={handleUpload} />
-            <QuickAction
-              icon={<IconMic color={recorderState.isRecording ? Colors.danger : '#fff'} />}
-              label={recorderState.isRecording ? 'Stop' : 'Audio'}
-              onPress={handleAudio}
-            />
-            <QuickAction icon={<IconScan />} label={scanning ? 'Scanning…' : 'Scan'} onPress={handleScan} />
-            <QuickAction icon={<IconFileText size={19} />} label="Calc" onPress={() => router.push('/(tabs)/calculator')} />
-          </View>
-          {upload.isPending && <Text style={styles.uploadingText}>Uploading…</Text>}
-          {recorderState.isRecording && <Text style={styles.recordingText}>Recording… tap Audio again to stop and upload</Text>}
-          {scanning && <Text style={styles.uploadingText}>Scanning document…</Text>}
-        </View>
-
         {activity.isLoading ? null : activityGroups.length === 0 ? (
           <View>
-            <SectionHeader title="Activity" />
-            <Text style={styles.emptyText}>No activity yet — upload a file or take a photo to get started.</Text>
+            <SectionHeader title="Recent" />
+            <Text style={styles.emptyText}>Nothing here yet. Upload a file or take a photo to get started.</Text>
           </View>
         ) : (
           activityGroups.map((group) => (
@@ -345,7 +408,7 @@ export default function HomeScreen() {
               <View style={styles.list}>
                 {group.items.map((log) => {
                   const { Icon, name, meta } = describeActivity(log);
-                  return <ListItem key={log.id} icon={<Icon size={18} />} name={name} meta={meta} />;
+                  return <ListItem key={log.id} icon={<Icon size={18} color={Colors.text} />} name={name} meta={meta} onPress={openFor(log)} />;
                 })}
               </View>
             </View>
@@ -371,13 +434,13 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: Fonts.extraBold,
-    fontSize: 21,
-    letterSpacing: -0.4,
+    fontSize: 25,
+    letterSpacing: -0.5,
     color: Colors.text,
   },
   subtitle: {
     fontFamily: Fonts.medium,
-    fontSize: 11,
+    fontSize: 13,
     color: Colors.textMuted,
     marginTop: 3,
   },
@@ -387,9 +450,9 @@ const styles = StyleSheet.create({
   },
   scroll: {
     flex: 1,
-    paddingHorizontal: Spacing.four - 6,
   },
   scrollContent: {
+    paddingHorizontal: Spacing.four - 6,
     gap: 14,
     paddingBottom: Spacing.four,
   },
@@ -401,12 +464,12 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontFamily: Fonts.medium,
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: Colors.textMuted,
   },
   retryText: {
     fontFamily: Fonts.semiBold,
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: Colors.lime,
   },
   storageTop: {
@@ -422,7 +485,7 @@ const styles = StyleSheet.create({
   },
   storageLbl: {
     fontFamily: Fonts.medium,
-    fontSize: 10,
+    fontSize: 12.5,
     color: 'rgba(19,19,19,0.62)',
     marginTop: 5,
   },
@@ -446,7 +509,7 @@ const styles = StyleSheet.create({
   },
   breakdownItem: {
     fontFamily: Fonts.semiBold,
-    fontSize: 9.5,
+    fontSize: 12,
     color: 'rgba(19,19,19,0.66)',
   },
   statRow: {
@@ -460,20 +523,31 @@ const styles = StyleSheet.create({
   },
   activityTitle: {
     fontFamily: Fonts.bold,
-    fontSize: 13,
+    fontSize: 15,
     color: Colors.text,
   },
   activitySubtitle: {
     fontFamily: Fonts.medium,
-    fontSize: 10,
+    fontSize: 12.5,
     color: Colors.textMuted,
     marginTop: 3,
+  },
+  usageHead: {
+    marginTop: 8,
+    // The header brings its own space below; cancel the list gap on top of it.
+    marginBottom: -14,
+  },
+  barsTight: {
+    gap: 2,
+  },
+  updating: {
+    opacity: 0.5,
   },
   bars: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 7,
-    height: 74,
+    height: 104,
     marginTop: 12,
   },
   barCol: {
@@ -485,7 +559,7 @@ const styles = StyleSheet.create({
   },
   barTrack: {
     width: '100%',
-    height: '100%',
+    flex: 1,
     justifyContent: 'flex-end',
   },
   bar: {
@@ -499,8 +573,8 @@ const styles = StyleSheet.create({
   },
   barLbl: {
     fontFamily: Fonts.semiBold,
-    fontSize: 9,
-    color: 'rgba(255,255,255,0.4)',
+    fontSize: 12,
+    color: Colors.textFaint,
   },
   quickGrid: {
     flexDirection: 'row',
@@ -509,23 +583,26 @@ const styles = StyleSheet.create({
   },
   uploadingText: {
     fontFamily: Fonts.medium,
-    fontSize: 11,
+    fontSize: 13,
     color: Colors.lime,
     marginTop: 8,
     textAlign: 'center',
   },
+  added: {
+    marginTop: 10,
+  },
   recordingText: {
     fontFamily: Fonts.medium,
-    fontSize: 11,
+    fontSize: 13,
     color: Colors.danger,
     marginTop: 8,
     textAlign: 'center',
   },
   emptyText: {
     fontFamily: Fonts.medium,
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.textMuted,
-    lineHeight: 18,
+    lineHeight: 21,
   },
   list: {
     gap: 8,

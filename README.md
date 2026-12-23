@@ -40,7 +40,7 @@ A personal workspace app — files, notes, an AI assistant, and a calculator in 
 - Upload documents, photos, and videos from your device's library, or capture a photo directly (which also saves it to your camera roll).
 - A real in-app viewer — photos render inline, videos and audio play with native controls, not just a share-sheet hand-off.
 - Record audio notes with the device microphone.
-- "Scan" captures a photo and runs it through OCR (Claude vision) for real text extraction.
+- "Scan" captures a photo and runs it through OCR (Claude vision, or an OpenRouter model that accepts images) for real text extraction.
 - Folders, favorites, search, and soft-delete.
 
 **Notes, Calculator, AI Assistant**
@@ -179,6 +179,8 @@ pnpm mobile
 
 Scan the QR code with Expo Go (Android) or the Camera app (iOS), or press `a` / `i` in the terminal for an emulator/simulator.
 
+> **“The server can’t reach its database”?** Supabase pauses free projects after a week without use. Open the [dashboard](https://supabase.com/dashboard), choose the project and press **Resume project**.
+
 > **Testing on a physical device?** Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to your computer's **LAN IP**, not `localhost` — on a real device, `localhost` refers to the phone itself, which has nothing listening on port 3000. Find your IP with `ipconfig` (Windows) or `ifconfig`/`ip addr` (macOS/Linux), and make sure your phone and computer are on the same Wi-Fi network. Restart `pnpm mobile` after changing it (`EXPO_PUBLIC_*` variables are baked in at bundle time).
 
 ## Environment variables
@@ -192,7 +194,8 @@ Full, commented references live in [`apps/api/.env.example`](apps/api/.env.examp
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server-side Supabase PostgreSQL, Auth, and Storage access |
 | `JWT_SECRET` | Yes | Signs this app's own session tokens |
 | `AI_PROVIDER` + one of `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` / `OMNIROUTE_*` | For AI chat | Picks and configures the AI backend |
-| `ANTHROPIC_API_KEY` | For document scan (OCR) | Used independently of `AI_PROVIDER` |
+| `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY` | For document scan (OCR) and photos attached in the assistant | Used independently of `AI_PROVIDER`; Anthropic is preferred when both are set |
+| `OPENROUTER_VISION_MODEL` | No | OpenRouter model that reads photos. Defaults to `openrouter/free`; free models may keep what they receive, so choose a paid one for private papers |
 | `KP_SMTP_*` or `RESEND_API_KEY` | For real emails | Sends verification codes (falls back to a console log outside production) |
 | `OPENWEATHER_API_KEY` | For the weather card | Free tier at openweathermap.org |
 | `UPSTASH_REDIS_REST_URL/TOKEN` | Recommended | Rate limiting & weather caching |
@@ -252,7 +255,7 @@ If you fork or clone this repo and configure it with real credentials, remember:
 
 Documented honestly rather than left for you to discover:
 
-- **Document "scanning"** captures a photo and runs OCR text extraction on it (Claude vision) — there's no page-edge detection or perspective correction. Expo has no built-in document scanner, and the real community options require a custom native build (EAS dev client), not Expo Go.
+- **Document "scanning"** captures a photo and runs OCR text extraction on it (Claude vision, or an OpenRouter model that accepts images) — there's no page-edge detection or perspective correction. Expo has no built-in document scanner, and the real community options require a custom native build (EAS dev client), not Expo Go.
 - **Google Drive integration** has its database schema in place (`integrations`, `google_drive_accounts` tables) but no OAuth flow or sync logic implemented yet.
 - **In-app file preview** supports images, video, and audio. Other file types (PDFs, spreadsheets, etc.) fall back to "open with another app" rather than an in-app renderer.
 - The AI provider registry currently implements Anthropic, OpenRouter, and a self-hosted OpenAI-compatible gateway ("OmniRoute"); OpenAI and Gemini are placeholders for future work.

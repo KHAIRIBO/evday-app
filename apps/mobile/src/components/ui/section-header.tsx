@@ -24,10 +24,9 @@ export function SectionHeader({ title, action, onAction }: SectionHeaderProps) {
 export const eyebrowStyle = StyleSheet.create({
   eyebrow: {
     fontFamily: Fonts.bold,
-    fontSize: 10,
-    letterSpacing: 1.2,
-    textTransform: 'uppercase' as const,
-    color: 'rgba(255,255,255,0.42)',
+    fontSize: 16,
+    letterSpacing: -0.2,
+    color: Colors.text,
   },
 });
 
@@ -41,7 +40,7 @@ const styles = StyleSheet.create({
   eyebrow: eyebrowStyle.eyebrow,
   action: {
     fontFamily: Fonts.semiBold,
-    fontSize: 10.5,
+    fontSize: 12.5,
     color: Colors.lime,
   },
 });

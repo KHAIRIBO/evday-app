@@ -13,7 +13,8 @@ export async function POST(req: NextRequest) {
 
     const { purpose } = await consumeVerificationCode(email, code);
 
-    const { data: existing } = await admin.from('profiles').select('user_id').eq('email', email).maybeSingle();
+    const { data: existing, error } = await admin.from('profiles').select('user_id').eq('email', email).maybeSingle();
+    if (error) throw new ApiError(500, 'DB_ERROR', error.message);
 
     let userId: string;
     if (existing) {

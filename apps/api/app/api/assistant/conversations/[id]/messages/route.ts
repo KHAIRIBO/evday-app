@@ -2,7 +2,7 @@ import { MessageRecord, SendMessageInput } from '@workspace/shared/schema';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { logActivity } from '@/lib/activity';
-import { assertOwnsConversation, gatherContext, withPersistence } from '@/lib/assistant';
+import { assertOwnsConversation, gatherContext, recentHistory, withPersistence } from '@/lib/assistant';
 import { requireUser } from '@/lib/auth';
 import { ApiError, errorResponse, validationError } from '@/lib/errors';
 import { getProfileId } from '@/lib/profile';
@@ -65,6 +65,9 @@ export async function POST(req: NextRequest, { params }: Params) {
     const allowed = await checkRateLimit(profileId, 'assistant');
     if (!allowed) throw new ApiError(429, 'RATE_LIMITED', 'Assistant rate limit exceeded — try again later');
 
+    // Read before storing the new question, which is sent separately.
+    const history = await recentHistory(conversationId);
+
     const { error: insertErr } = await admin
       .from('ai_messages')
       .insert({ conversation_id: conversationId, role: 'user', content: message });
@@ -72,11 +75,19 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     const context = await gatherContext(profileId, attachments);
     const provider = getAIProvider();
-    const rawStream = await provider.stream({ message, context });
+    const rawStream = await provider.stream({ message, context, history });
 
     const stream = withPersistence(rawStream, async (fullText) => {
+      if (!fullText) return; // failed before the first word — nothing to keep
       await admin.from('ai_messages').insert({ conversation_id: conversationId, role: 'assistant', content: fullText });
-      await admin.from('ai_conversations').update({ updated_at: new Date().toISOString() }).eq('id', conversationId);
+      await admin
+        .from('ai_conversations')
+        .update({
+          updated_at: new Date().toISOString(),
+          // Named after its first question, so past chats can be told apart.
+          ...(history.length === 0 ? { title: message.slice(0, 80) } : {}),
+        })
+        .eq('id', conversationId);
       await logActivity(profileId, 'assistant_reply', 'assistant', conversationId);
     });
 

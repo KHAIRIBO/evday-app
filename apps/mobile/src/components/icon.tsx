@@ -472,3 +472,13 @@ export function IconX({ size, color = '#fff', strokeWidth = 2.2 }: IconProps) {
     </Svg>
   );
 }
+
+export function IconPin({ size, color = '#fff', strokeWidth = 2 }: IconProps) {
+  const s = base(size, strokeWidth);
+  return (
+    <Svg width={s.size} height={s.size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={s.strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M12 17v5" />
+      <Path d="M8 3h8M9 3v7l-3 4v3h12v-3l-3-4V3" />
+    </Svg>
+  );
+}

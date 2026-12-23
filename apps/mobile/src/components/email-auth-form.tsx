@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, Text, TextInput, View, StyleSheet } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { authApi } from '@/api/auth';
@@ -51,7 +51,8 @@ export function EmailAuthForm({ title, subtitle, linkPrompt, linkLabel, linkHref
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.body}>
+      <KeyboardAvoidingView style={styles.flex} behavior="padding">
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={styles.badge}>
           <IconFolder size={24} color={Colors.limeText} strokeWidth={2} />
         </View>
@@ -65,11 +66,14 @@ export function EmailAuthForm({ title, subtitle, linkPrompt, linkLabel, linkHref
             value={email}
             onChangeText={setEmail}
             placeholder="you@example.com"
-            placeholderTextColor="rgba(255,255,255,0.3)"
+            placeholderTextColor={Colors.textGhost}
+            cursorColor={Colors.lime}
+            selectionHandleColor={Colors.lime}
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
-            autoFocus
+            autoComplete="email"
+            accessibilityLabel="Email"
             onSubmitEditing={submit}
             returnKeyType="send"
           />
@@ -78,14 +82,19 @@ export function EmailAuthForm({ title, subtitle, linkPrompt, linkLabel, linkHref
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
         <LimeButton label={loading ? 'Sending…' : 'Continue'} onPress={submit} disabled={!valid || loading}>
-          <IconArrowRight size={18} />
+          <IconArrowRight size={18} color={Colors.limeText} />
         </LimeButton>
 
-        <Pressable style={styles.linkRow} onPress={() => router.replace(linkHref)}>
+        <Pressable style={styles.linkRow} onPress={() => router.replace(linkHref)} accessibilityRole="button">
           <Text style={styles.linkPrompt}>{linkPrompt} </Text>
           <Text style={styles.linkLabel}>{linkLabel}</Text>
         </Pressable>
-      </View>
+
+        <Pressable style={styles.linkRow} onPress={() => router.push('/server')} accessibilityRole="button">
+          <Text style={styles.linkPrompt}>Server address</Text>
+        </Pressable>
+      </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -96,8 +105,12 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.ink,
     paddingHorizontal: Spacing.four - 6,
   },
-  body: {
+  flex: {
     flex: 1,
+  },
+  body: {
+    flexGrow: 1,
+    paddingVertical: Spacing.four,
     justifyContent: 'center',
     gap: Spacing.three,
   },
@@ -119,8 +132,8 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontFamily: Fonts.medium,
-    fontSize: 12.5,
-    lineHeight: 19,
+    fontSize: 14.5,
+    lineHeight: 21,
     color: Colors.textMuted,
   },
   fieldWrap: {
@@ -128,41 +141,41 @@ const styles = StyleSheet.create({
   },
   fieldLabel: {
     fontFamily: Fonts.semiBold,
-    fontSize: 10,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    color: 'rgba(255,255,255,0.45)',
+    fontSize: 12.5,
+    color: Colors.textFaint,
     marginBottom: 7,
   },
   input: {
-    height: 48,
+    height: 54,
     borderRadius: Radii.lg,
     backgroundColor: Colors.panel,
     borderWidth: 1,
     borderColor: Colors.fieldBorder,
     color: Colors.text,
     paddingHorizontal: 14,
+    paddingVertical: 0,
     fontFamily: Fonts.medium,
-    fontSize: 13,
+    fontSize: 15,
   },
   error: {
     fontFamily: Fonts.medium,
-    fontSize: 11.5,
+    fontSize: 13.5,
     color: Colors.danger,
   },
   linkRow: {
+    paddingVertical: 8,
     flexDirection: 'row',
     justifyContent: 'center',
     marginTop: 6,
   },
   linkPrompt: {
     fontFamily: Fonts.medium,
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.textMuted,
   },
   linkLabel: {
     fontFamily: Fonts.semiBold,
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.lime,
   },
 });

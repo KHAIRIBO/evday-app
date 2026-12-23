@@ -75,9 +75,10 @@ export async function uploadFile(
     (data) => onProgress?.(data.totalBytesExpectedToSend ? data.totalBytesSent / data.totalBytesExpectedToSend : 0),
   );
 
-  const result = await task.uploadAsync();
-  if (!result || result.status < 200 || result.status >= 300) {
-    throw new Error(`Upload failed (status ${result?.status ?? 'unknown'})`);
+  const result = await task.uploadAsync().catch(() => null);
+  if (!result) throw new Error('The upload was interrupted. Check your internet connection and try again.');
+  if (result.status < 200 || result.status >= 300) {
+    throw new Error(`The file storage refused the upload (error ${result.status}).`);
   }
 
   return filesApi.create({ name, mimeType, size, folderId, storagePath });

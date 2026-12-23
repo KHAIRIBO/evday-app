@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 
-import type { AIProvider } from './index';
+import type { AIProvider, AIRequest } from './index';
+import { OCR_PROMPT } from './prompts';
 
 // claude-sonnet-5 — see AGENTS.md/CLAUDE.md for the current model roster;
 // always default new integrations to the latest Claude family rather than
@@ -15,12 +16,12 @@ export class AnthropicProvider implements AIProvider {
     this.client = new Anthropic({ apiKey });
   }
 
-  async stream({ message, context }: { message: string; context?: string }): Promise<ReadableStream> {
+  async stream({ message, context, history = [] }: AIRequest): Promise<ReadableStream> {
     const events = this.client.messages.stream({
       model: MODEL,
       max_tokens: MAX_TOKENS,
       system: context ? `Use the following context to answer the user's question:\n\n${context}` : undefined,
-      messages: [{ role: 'user', content: message }],
+      messages: [...history, { role: 'user', content: message }],
     });
 
     const encoder = new TextEncoder();
@@ -42,25 +43,21 @@ export class AnthropicProvider implements AIProvider {
     });
   }
 
-  async complete({ message, context }: { message: string; context?: string }): Promise<string> {
+  async complete({ message, context, history = [] }: AIRequest): Promise<string> {
     const response = await this.client.messages.create({
       model: MODEL,
       max_tokens: MAX_TOKENS,
       system: context ? `Use the following context to answer the user's question:\n\n${context}` : undefined,
-      messages: [{ role: 'user', content: message }],
+      messages: [...history, { role: 'user', content: message }],
     });
     const block = response.content.find((b) => b.type === 'text');
     return block?.type === 'text' ? block.text : '';
   }
 }
 
-const OCR_PROMPT =
-  'Extract all text visible in this image. Return only the extracted text, preserving line breaks and structure where meaningful. Respond with an empty string if there is no text.';
-
 /**
- * Not part of AIProvider — OCR is Anthropic-vision-specific and there's no
- * OpenAI/Gemini implementation to abstract against yet. Used directly by
- * app/api/ocr/process/route.ts. Takes a signed URL rather than fetching
+ * Not part of AIProvider — reached through readImageText() in ./index.
+ * Takes a signed URL rather than fetching
  * and base64-encoding the image itself — one fewer network hop, and the
  * Messages API supports image blocks with a `url` source directly.
  */

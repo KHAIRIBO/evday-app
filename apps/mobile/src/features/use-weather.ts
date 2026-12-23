@@ -1,13 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
+import { ApiError } from '@/api/client';
 import { weatherApi } from '@/api/weather';
 import { secureStorage } from '@/lib/secure-storage';
 import type { WeatherDetailT } from '@workspace/shared/schema';
 
-import { getWeatherLocation, type WeatherLocation } from './location';
+import { getWeatherLocation, setManualCity, type WeatherLocation } from './location';
 
 const CACHE_KEY = 'khairibo.weatherCache';
+// Shared, so a city changed on the details screen changes on Home too.
+const LOCATION_QUERY = ['weather-location'];
 // Matches the server's own cache TTL (apps/api/app/api/weather/route.ts) —
 // no point re-fetching more often than the server would return fresh data.
 const STALE_MS = 10 * 60 * 1000;
@@ -38,11 +41,11 @@ async function writeCache(data: WeatherDetailT) {
  */
 export function useWeather() {
   const qc = useQueryClient();
-  const [location, setLocation] = useState<WeatherLocation | null | undefined>(undefined); // undefined = still resolving
+  const place = useQuery({ queryKey: LOCATION_QUERY, queryFn: () => getWeatherLocation(), staleTime: Infinity });
+  const location = place.data; // undefined = still resolving
   const [cached, setCached] = useState<CachedWeather | null | undefined>(undefined);
 
   useEffect(() => {
-    getWeatherLocation().then(setLocation);
     readCache().then(setCached);
   }, []);
 
@@ -51,35 +54,46 @@ export function useWeather() {
     queryFn: () => weatherApi.get(location!),
     enabled: Boolean(location),
     staleTime: STALE_MS,
-    retry: 1,
+    // The details screen swaps a spinner for WeatherCard when this fails. If showing the
+    // card fetched again, the two would replace each other forever.
+    retryOnMount: false,
   });
 
   useEffect(() => {
     if (query.data) writeCache(query.data).then(() => setCached({ data: query.data, cachedAt: new Date().toISOString() }));
   }, [query.data]);
 
-  async function refreshLocation() {
-    const loc = await getWeatherLocation();
-    setLocation(loc);
+  /** Asks for the phone's own location. Null when it can't be used. */
+  async function locate() {
+    const found = await getWeatherLocation(true);
+    qc.setQueryData(LOCATION_QUERY, found);
+    return found;
   }
 
-  async function refresh() {
-    if (location) await qc.invalidateQueries({ queryKey: ['weather', location] });
-    else await refreshLocation();
+  async function setCity(city: string) {
+    await setManualCity(city);
+    qc.setQueryData(LOCATION_QUERY, { type: 'city', city: city.trim() } satisfies WeatherLocation);
   }
 
   const resolvingLocation = location === undefined || cached === undefined;
-  const data = query.data ?? (query.isError ? cached?.data : undefined);
-  const isOffline = Boolean(query.isError && cached?.data);
+  // A mistyped city isn't a connection problem: the last saved weather would only hide it.
+  const cityNotFound = query.error instanceof ApiError && query.error.code === 'LOCATION_NOT_FOUND';
+  const failed = query.isError && !cityNotFound;
+  const data = query.data ?? (failed ? cached?.data : undefined);
+  const isOffline = Boolean(failed && cached?.data);
 
   return {
     data,
     isLoading: resolvingLocation || (query.isFetching && !data),
-    isError: query.isError && !cached?.data,
+    isError: failed && !cached?.data,
     isOffline,
     updatedAt: query.data ? new Date().toISOString() : cached?.cachedAt,
     needsLocation: !resolvingLocation && location === null,
-    refresh,
-    refreshLocation,
+    cityNotFound,
+    /** The city the user typed, when that's what the weather is for. */
+    city: location?.type === 'city' ? location.city : undefined,
+    refresh: () => query.refetch(),
+    locate,
+    setCity,
   };
 }

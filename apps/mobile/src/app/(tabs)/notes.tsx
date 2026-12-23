@@ -1,30 +1,24 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { notesApi } from '@/api/notes';
-import { IconPencil, IconPlus, IconSearch } from '@/components/icon';
+import { IconPin, IconPlus, IconSearch } from '@/components/icon';
+import { showDialog } from '@/components/ui/dialog';
 import { FilterChip } from '@/components/ui/filter-chip';
 import { IconButton } from '@/components/ui/icon-button';
-import { SectionHeader } from '@/components/ui/section-header';
 import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
+import { formatDay } from '@/lib/format';
 import type { NoteRecordT } from '@workspace/shared/schema';
 
 const FILTERS = ['All', 'Pinned'];
 
-function wordCount(text: string | null) {
-  return text?.trim() ? text.trim().split(/\s+/).length : 0;
-}
-
-function timeAgo(iso: string) {
-  const d = new Date(iso);
-  const today = new Date().toDateString();
-  const yesterday = new Date(Date.now() - 86_400_000).toDateString();
-  if (d.toDateString() === today) return `Edited ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  if (d.toDateString() === yesterday) return 'Edited yesterday';
-  return `Edited ${d.toLocaleDateString()}`;
+function editedLabel(iso: string) {
+  const day = formatDay(iso);
+  if (day === 'Today') return `Edited ${new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  return `Edited ${day === 'Yesterday' ? 'yesterday' : day}`;
 }
 
 export default function NotesScreen() {
@@ -34,38 +28,63 @@ export default function NotesScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
 
-  const notes = useQuery({ queryKey: ['notes'], queryFn: () => notesApi.list() });
+  const [refreshing, setRefreshing] = useState(false);
+
+  const notes = useInfiniteQuery({
+    queryKey: ['notes'],
+    queryFn: ({ pageParam }) => notesApi.list(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+  const all = useMemo(() => notes.data?.pages.flatMap((p) => p.data) ?? [], [notes.data]);
+
+  // Search and Pinned look at notes already on the phone, so load the rest first.
+  const needsAll = Boolean(search.trim()) || filter === 'Pinned';
+  const { hasNextPage, isFetchingNextPage, fetchNextPage, isFetchNextPageError } = notes;
+  useEffect(() => {
+    if (needsAll && hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
+  }, [needsAll, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   const createNote = useMutation({
     mutationFn: () => notesApi.create({ title: 'Untitled Note' }),
     onSuccess: (note) => {
-      qc.invalidateQueries({ queryKey: ['notes'] });
+      qc.setQueryData(['notes', note.id], note);
+      qc.invalidateQueries({ queryKey: ['notes'], exact: true });
+      qc.invalidateQueries({ queryKey: ['activity'] });
+      qc.invalidateQueries({ queryKey: ['analytics'] });
       router.push({ pathname: '/notes/[id]', params: { id: note.id } });
     },
+    onError: (e) => showDialog('Couldn’t create a note', e.message),
   });
 
   const visible = useMemo(() => {
-    let list = notes.data?.data ?? [];
+    let list = all;
     if (filter === 'Pinned') list = list.filter((n) => n.isPinned);
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       list = list.filter((n) => n.title.toLowerCase().includes(q) || n.content?.toLowerCase().includes(q));
     }
-    return list;
-  }, [notes.data, filter, search]);
+    // Pinned first; the sort is stable, so each group stays newest-first.
+    return [...list].sort((a, b) => Number(b.isPinned) - Number(a.isPinned));
+  }, [all, filter, search]);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Notes</Text>
-          <Text style={styles.subtitle}>{notes.data ? `${notes.data.data.length} notes` : ' '}</Text>
+          <Text style={styles.subtitle}>{notes.data ? `${all.length}${hasNextPage ? '+' : ''} ${all.length === 1 ? 'note' : 'notes'}` : ' '}</Text>
         </View>
         <View style={styles.headerActions}>
-          <IconButton onPress={() => setSearchOpen((s) => !s)}>
+          <IconButton
+            onPress={() => {
+              if (searchOpen) setSearch('');
+              setSearchOpen(!searchOpen);
+            }}
+            accessibilityLabel={searchOpen ? 'Close search' : 'Search notes'}>
             <IconSearch size={18} />
           </IconButton>
-          <IconButton accent onPress={() => createNote.mutate()} disabled={createNote.isPending}>
+          <IconButton accent onPress={() => createNote.mutate()} disabled={createNote.isPending} accessibilityLabel="New note">
             <IconPlus size={18} />
           </IconButton>
         </View>
@@ -77,8 +96,10 @@ export default function NotesScreen() {
             style={styles.searchInput}
             value={search}
             onChangeText={setSearch}
-            placeholder="Search notes..."
-            placeholderTextColor="rgba(255,255,255,0.3)"
+            placeholder="Search notes"
+            placeholderTextColor={Colors.textGhost}
+            cursorColor={Colors.lime}
+            selectionHandleColor={Colors.lime}
             autoFocus
           />
         </View>
@@ -88,7 +109,20 @@ export default function NotesScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={notes.isFetching} onRefresh={() => notes.refetch()} tintColor={Colors.lime} />}>
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={async () => {
+              setRefreshing(true);
+              await notes.refetch();
+              setRefreshing(false);
+            }}
+            tintColor={Colors.lime}
+            colors={[Colors.limeText]}
+            progressBackgroundColor={Colors.lime}
+          />
+        }>
         <View style={styles.chips}>
           {FILTERS.map((f) => (
             <FilterChip key={f} label={f} active={f === filter} onPress={() => setFilter(f)} />
@@ -96,14 +130,13 @@ export default function NotesScreen() {
         </View>
 
         <View>
-          <SectionHeader title="All notes" />
           {notes.isLoading ? (
             <ActivityIndicator color={Colors.lime} />
           ) : notes.isError ? (
             <View>
-              <Text style={styles.emptyText}>Unable to load notes.</Text>
+              <Text style={styles.emptyText}>{notes.error.message}</Text>
               <Pressable onPress={() => notes.refetch()}>
-                <Text style={styles.retryText}>Retry</Text>
+                <Text style={styles.retryText}>Try again</Text>
               </Pressable>
             </View>
           ) : visible.length ? (
@@ -111,25 +144,37 @@ export default function NotesScreen() {
               {visible.map((n: NoteRecordT) => (
                 <Pressable
                   key={n.id}
-                  style={styles.card}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
                   onPress={() => router.push({ pathname: '/notes/[id]', params: { id: n.id } })}>
                   <View style={styles.cardTop}>
                     <Text style={styles.cardTitle} numberOfLines={1}>
                       {n.title}
                     </Text>
-                    <IconPencil size={14} color="rgba(255,255,255,0.3)" strokeWidth={2} />
+                    {n.isPinned && <IconPin size={16} color={Colors.lime} />}
                   </View>
                   <Text style={styles.cardSnippet} numberOfLines={2}>
-                    {n.content || 'No content yet'}
+                    {n.content || 'Empty note'}
                   </Text>
                   <Text style={styles.cardMeta}>
-                    {timeAgo(n.updatedAt)} · {wordCount(n.content)} words
+                    {editedLabel(n.updatedAt)}
                   </Text>
                 </Pressable>
               ))}
+              {hasNextPage && !needsAll && (
+                <Pressable onPress={() => fetchNextPage()} disabled={isFetchingNextPage} style={styles.more} accessibilityRole="button">
+                  <Text style={styles.moreText}>{isFetchingNextPage ? 'Loading…' : 'Show more'}</Text>
+                </Pressable>
+              )}
             </View>
           ) : (
-            <Text style={styles.emptyText}>{search ? `No notes match “${search}”.` : 'No notes yet — tap + to create one.'}</Text>
+            <Text style={styles.emptyText}>{isFetchingNextPage
+                ? 'Searching…'
+                : search
+                  ? `No notes match “${search}”.`
+                  : filter === 'Pinned'
+                    ? 'No pinned notes. Open a note’s menu to pin it.'
+                    : 'No notes yet. Tap + to write one.'}</Text>
           )}
         </View>
       </ScrollView>
@@ -152,13 +197,13 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: Fonts.extraBold,
-    fontSize: 21,
-    letterSpacing: -0.4,
+    fontSize: 25,
+    letterSpacing: -0.5,
     color: Colors.text,
   },
   subtitle: {
     fontFamily: Fonts.medium,
-    fontSize: 11,
+    fontSize: 13,
     color: Colors.textMuted,
     marginTop: 3,
   },
@@ -178,14 +223,15 @@ const styles = StyleSheet.create({
     borderColor: Colors.fieldBorder,
     color: Colors.text,
     paddingHorizontal: 14,
+    paddingVertical: 0,
     fontFamily: Fonts.medium,
-    fontSize: 13,
+    fontSize: 15,
   },
   scroll: {
     flex: 1,
-    paddingHorizontal: Spacing.four - 6,
   },
   scrollContent: {
+    paddingHorizontal: Spacing.four - 6,
     gap: 18,
     paddingBottom: Spacing.four,
   },
@@ -199,22 +245,34 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontFamily: Fonts.medium,
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.textMuted,
-    lineHeight: 18,
+    lineHeight: 21,
   },
   retryText: {
     fontFamily: Fonts.semiBold,
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: Colors.lime,
     marginTop: 8,
+  },
+  cardPressed: {
+    backgroundColor: '#282828',
+  },
+  more: {
+    alignItems: 'center',
+    paddingVertical: 14,
+  },
+  moreText: {
+    fontFamily: Fonts.semiBold,
+    fontSize: 15,
+    color: Colors.lime,
   },
   card: {
     backgroundColor: Colors.panel,
     borderWidth: 1,
     borderColor: Colors.panelBorderSoft,
     borderRadius: Radii.xl,
-    padding: 13,
+    padding: 15,
   },
   cardTop: {
     flexDirection: 'row',
@@ -224,20 +282,20 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     flex: 1,
-    fontFamily: Fonts.semiBold,
-    fontSize: 13,
+    fontFamily: Fonts.bold,
+    fontSize: 16,
     color: Colors.text,
   },
   cardSnippet: {
     fontFamily: Fonts.regular,
-    fontSize: 11.5,
-    lineHeight: 17,
-    color: 'rgba(255,255,255,0.5)',
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: Colors.textMuted,
   },
   cardMeta: {
     fontFamily: Fonts.medium,
-    fontSize: 10,
-    color: 'rgba(255,255,255,0.35)',
+    fontSize: 12.5,
+    color: Colors.textFaint,
     marginTop: 8,
   },
 });

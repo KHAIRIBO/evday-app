@@ -1,12 +1,15 @@
 import { useRouter } from 'expo-router';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { IconArrowLeft, IconDroplet, IconEye, IconSun, IconWind } from '@/components/icon';
+import { IconArrowLeft, IconDroplet, IconEye, IconPencil, IconSun, IconWind } from '@/components/icon';
+import { CityForm, WeatherCard } from '@/components/weather-card';
 import { IconButton } from '@/components/ui/icon-button';
 import { Panel } from '@/components/ui/panel';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useWeather } from '@/features/use-weather';
+import { parseDay } from '@/lib/format';
 import { WeatherIcon } from '@/features/weather-icon';
 
 function formatTime(iso: string) {
@@ -27,35 +30,54 @@ export default function WeatherDetailsScreen() {
   const router = useRouter();
   const weather = useWeather();
   const w = weather.data;
+  const [editingCity, setEditingCity] = useState(false);
 
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <IconButton onPress={() => router.back()}>
+        <IconButton onPress={() => router.back()} accessibilityLabel="Back">
           <IconArrowLeft size={19} />
         </IconButton>
         <Text style={styles.headerTitle}>Weather</Text>
         <View style={{ width: 38 }} />
       </View>
 
-      {weather.isLoading || !w ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={Colors.lime} />
-        </View>
+      {!w ? (
+        weather.isLoading ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={Colors.lime} />
+          </View>
+        ) : (
+          <View style={styles.content}>
+            <WeatherCard />
+          </View>
+        )
       ) : (
         <ScrollView
           contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={weather.isLoading} onRefresh={() => weather.refresh()} tintColor={Colors.lime} />}>
           <View style={styles.heroRow}>
             <WeatherIcon condition={w.condition} size={56} color={Colors.lime} strokeWidth={1.5} />
             <View>
               <Text style={styles.heroTemp}>{w.tempC}°</Text>
-              <Text style={styles.heroCondition}>{w.conditionDescription}</Text>
+              <Text style={styles.heroCondition}>
+                {w.conditionDescription.charAt(0).toUpperCase() + w.conditionDescription.slice(1)}
+              </Text>
             </View>
           </View>
-          <Text style={styles.city}>{w.city}</Text>
+          {editingCity ? (
+            <CityForm initial={weather.city} onSave={weather.setCity} onClose={() => setEditingCity(false)} />
+          ) : weather.city ? (
+            <Pressable style={styles.cityRow} onPress={() => setEditingCity(true)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Change city">
+              <Text style={styles.city}>{w.city}</Text>
+              <IconPencil size={14} color="rgba(255,255,255,0.4)" />
+            </Pressable>
+          ) : (
+            <Text style={styles.city}>{w.city}</Text>
+          )}
           <Text style={styles.highLow}>
-            H {w.highC}° · L {w.lowC}°
+            High {w.highC}°, low {w.lowC}°
           </Text>
 
           <View style={styles.grid}>
@@ -77,7 +99,7 @@ export default function WeatherDetailsScreen() {
                 {w.forecast.map((day, i) => (
                   <View key={day.date} style={[styles.forecastRow, i > 0 && styles.forecastRowBorder]}>
                     <Text style={styles.forecastDate}>
-                      {new Date(day.date).toLocaleDateString(undefined, { weekday: 'short' })}
+                      {parseDay(day.date).toLocaleDateString(undefined, { weekday: 'short' })}
                     </Text>
                     <WeatherIcon condition={day.condition} size={18} color={Colors.text} />
                     <Text style={styles.forecastTemps}>
@@ -89,7 +111,7 @@ export default function WeatherDetailsScreen() {
             </View>
           )}
 
-          {weather.isOffline && <Text style={styles.offlineNote}>Showing cached weather — you’re offline.</Text>}
+          {weather.isOffline && <Text style={styles.offlineNote}>You’re offline. This is the last weather we saved.</Text>}
         </ScrollView>
       )}
     </SafeAreaView>
@@ -116,7 +138,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontFamily: Fonts.bold,
-    fontSize: 14,
+    fontSize: 16,
     color: Colors.text,
   },
   content: {
@@ -138,19 +160,23 @@ const styles = StyleSheet.create({
   },
   heroCondition: {
     fontFamily: Fonts.medium,
-    fontSize: 13,
+    fontSize: 15,
     color: Colors.textMuted,
     marginTop: 2,
-    textTransform: 'capitalize',
+  },
+  cityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
   },
   city: {
     fontFamily: Fonts.bold,
-    fontSize: 16,
+    fontSize: 17,
     color: Colors.text,
   },
   highLow: {
     fontFamily: Fonts.medium,
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.textMuted,
     marginTop: -8,
   },
@@ -168,20 +194,18 @@ const styles = StyleSheet.create({
   },
   statValue: {
     fontFamily: Fonts.extraBold,
-    fontSize: 15,
+    fontSize: 17,
     color: Colors.text,
   },
   statLabel: {
     fontFamily: Fonts.medium,
-    fontSize: 9.5,
+    fontSize: 12,
     color: Colors.textFaint,
   },
   forecastTitle: {
     fontFamily: Fonts.bold,
-    fontSize: 12,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    color: 'rgba(255,255,255,0.42)',
+    fontSize: 14,
+    color: Colors.text,
     marginBottom: 10,
   },
   forecastCard: {
@@ -200,18 +224,18 @@ const styles = StyleSheet.create({
   },
   forecastDate: {
     fontFamily: Fonts.semiBold,
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.text,
     width: 44,
   },
   forecastTemps: {
     fontFamily: Fonts.medium,
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.textMuted,
   },
   offlineNote: {
     fontFamily: Fonts.medium,
-    fontSize: 11,
+    fontSize: 13,
     color: Colors.textFaint,
     textAlign: 'center',
   },

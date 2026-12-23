@@ -23,7 +23,8 @@ const MAX_CODES_PER_HOUR = 5;
  */
 export async function requestVerificationCode(email: string, purpose: 'register' | 'login') {
   if (purpose === 'login') {
-    const { data: profile } = await admin.from('profiles').select('id').eq('email', email).maybeSingle();
+    const { data: profile, error } = await admin.from('profiles').select('id').eq('email', email).maybeSingle();
+    if (error) throw new ApiError(500, 'DB_ERROR', error.message);
     if (!profile) return;
   }
 

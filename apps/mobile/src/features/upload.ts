@@ -1,9 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { Platform } from 'react-native';
+import { useState } from 'react';
+import { Linking, Platform } from 'react-native';
 
 import { uploadFile } from '@/api/files';
+import { showDialog } from '@/components/ui/dialog';
 
 export interface PickedAsset {
   uri: string;
@@ -16,10 +18,48 @@ function extensionFor(mimeType: string): string {
   return sub ? sub.split('+')[0] : 'dat';
 }
 
-function nameFor(asset: { fileName?: string | null; mimeType?: string }, prefix: string) {
-  if (asset.fileName) return asset.fileName;
-  const mime = asset.mimeType ?? 'application/octet-stream';
-  return `${prefix}-${Date.now()}.${extensionFor(mime)}`;
+/** "Photo 2026-12-23 14.05.32.jpeg": something a person can find again in a list. */
+export function datedName(kind: string, mimeType: string): string {
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  const date = [now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join('-');
+  const time = [two(now.getHours()), two(now.getMinutes()), two(now.getSeconds())].join('.');
+  return `${kind} ${date} ${time}.${extensionFor(mimeType)}`;
+}
+
+// The camera names its photos with a random id.
+const RANDOM_NAME = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i;
+
+function fromAsset(asset: ImagePicker.ImagePickerAsset): PickedAsset {
+  const isVideo = asset.type === 'video';
+  const mimeType = asset.mimeType ?? (isVideo ? 'video/mp4' : 'image/jpeg');
+  const name = asset.fileName && !RANDOM_NAME.test(asset.fileName) ? asset.fileName : datedName(isVideo ? 'Video' : 'Photo', mimeType);
+  return { uri: asset.uri, name, mimeType };
+}
+
+class PermissionError extends Error {}
+
+/**
+ * False when the person has just said no: they know, so no message is needed.
+ * Throws once the phone has stopped asking, because then only its settings can undo it.
+ */
+export function allowed(permission: { granted: boolean; canAskAgain: boolean }, what: string): boolean {
+  if (permission.granted) return true;
+  if (permission.canAskAgain) return false;
+  throw new PermissionError(`Allow ${what} for this app in your phone’s settings.`);
+}
+
+/** Says what went wrong, with a way to the phone's settings when that's the only fix. */
+export function alertProblem(title: string, error: unknown) {
+  const message = error instanceof Error ? error.message : 'Try again.';
+  if (!(error instanceof PermissionError)) {
+    showDialog(title, message);
+    return;
+  }
+  showDialog(title, message, [
+    { text: 'Not now', style: 'cancel' },
+    { text: 'Open settings', onPress: () => void Linking.openSettings() },
+  ]);
 }
 
 /**
@@ -67,18 +107,21 @@ export async function captureFromCamera(): Promise<PickedAsset | null> {
     return captureFromWebCamera();
   }
 
-  const perm = await ImagePicker.requestCameraPermissionsAsync();
-  if (!perm.granted) throw new Error('Camera permission denied');
+  if (!allowed(await ImagePicker.requestCameraPermissionsAsync(), 'the camera')) return null;
 
   const result = await ImagePicker.launchCameraAsync({ quality: 0.85 });
-  if (result.canceled || !result.assets[0]) return null;
+  return result.canceled || !result.assets[0] ? null : fromAsset(result.assets[0]);
+}
 
-  const asset = result.assets[0];
-  return {
-    uri: asset.uri,
-    name: nameFor(asset, 'photo'),
-    mimeType: asset.mimeType ?? 'image/jpeg',
-  };
+/**
+ * Android may close this app's screen while the camera is open, to free
+ * memory. The photo then waits here until the screen is back and asks for it.
+ * When Android ends the whole app instead, the photo is gone.
+ */
+export async function lostPhoto(): Promise<PickedAsset | null> {
+  if (Platform.OS !== 'android') return null;
+  const result = await ImagePicker.getPendingResultAsync();
+  return result && 'assets' in result && result.assets?.[0] ? fromAsset(result.assets[0]) : null;
 }
 
 function captureFromWebCamera(): Promise<PickedAsset | null> {
@@ -109,7 +152,7 @@ function captureFromWebCamera(): Promise<PickedAsset | null> {
 
       resolve({
         uri: URL.createObjectURL(file),
-        name: file.name || `photo-${Date.now()}.jpg`,
+        name: file.name || datedName('Photo', 'image/jpeg'),
         mimeType: file.type || 'image/jpeg',
       });
     };
@@ -122,22 +165,14 @@ function captureFromWebCamera(): Promise<PickedAsset | null> {
 
 /** Photos/Media quick action — real device photo library, images and videos, not just the camera. */
 export async function pickFromLibrary(): Promise<PickedAsset | null> {
-  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!perm.granted) throw new Error('Photo library permission denied');
+  // Android's picker needs no permission; iOS wants one to read original videos.
+  if (Platform.OS === 'ios' && !allowed(await ImagePicker.requestMediaLibraryPermissionsAsync(), 'photos')) return null;
 
   // mediaTypes takes an array of MediaType strings as of this SDK — the
   // old MediaTypeOptions enum is deprecated (see AGENTS.md: verify against
   // the versioned docs, not stale training knowledge).
   const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.85 });
-  if (result.canceled || !result.assets[0]) return null;
-
-  const asset = result.assets[0];
-  const isVideo = asset.type === 'video';
-  return {
-    uri: asset.uri,
-    name: nameFor(asset, isVideo ? 'video' : 'photo'),
-    mimeType: asset.mimeType ?? (isVideo ? 'video/mp4' : 'image/jpeg'),
-  };
+  return result.canceled || !result.assets[0] ? null : fromAsset(result.assets[0]);
 }
 
 /** Upload quick action — real system file/photo picker. */
@@ -156,13 +191,17 @@ export async function pickDocument(): Promise<PickedAsset | null> {
 /** Shared mutation: upload one picked asset, invalidate every screen that shows the result. */
 export function useUploadMutation() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ asset, folderId }: { asset: PickedAsset; folderId?: string | null }) =>
-      uploadFile(asset.uri, asset.name, asset.mimeType, folderId ?? null),
+  const [percent, setPercent] = useState(0);
+  const upload = useMutation({
+    mutationFn: ({ asset, folderId }: { asset: PickedAsset; folderId?: string | null }) => {
+      setPercent(0);
+      return uploadFile(asset.uri, asset.name, asset.mimeType, folderId ?? null, (sent) => setPercent(Math.round(sent * 100)));
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['files'] });
       qc.invalidateQueries({ queryKey: ['analytics'] });
       qc.invalidateQueries({ queryKey: ['activity'] });
     },
   });
+  return { ...upload, status: upload.isPending ? `Uploading…${percent ? ` ${percent}%` : ''}` : null };
 }

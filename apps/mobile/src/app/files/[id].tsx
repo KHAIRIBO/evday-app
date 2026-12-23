@@ -28,7 +28,7 @@ function AudioViewer({ url }: { url: string }) {
   return (
     <View style={styles.centerFill}>
       <View style={styles.audioArt}>
-        <IconMusic size={40} color={Colors.limeText} />
+        <IconMusic size={40} color={Colors.lime} />
       </View>
       <Text style={styles.audioTime}>
         {formatTime(status.currentTime)} / {formatTime(status.duration)}
@@ -36,7 +36,16 @@ function AudioViewer({ url }: { url: string }) {
       <View style={styles.progressTrack}>
         <View style={[styles.progressFill, { width: `${pct}%` }]} />
       </View>
-      <Pressable style={styles.playButton} onPress={() => (status.playing ? player.pause() : player.play())}>
+      <Pressable
+        style={styles.playButton}
+        accessibilityRole="button"
+        accessibilityLabel={status.playing ? 'Pause' : 'Play'}
+        onPress={() => {
+          if (status.playing) return player.pause();
+          // expo-audio stays at the end once finished; play() alone would do nothing.
+          if (status.didJustFinish || (status.duration > 0 && status.currentTime >= status.duration - 0.1)) void player.seekTo(0);
+          player.play();
+        }}>
         {status.playing ? <IconPause size={22} color={Colors.limeText} /> : <IconPlay size={22} color={Colors.limeText} />}
       </Pressable>
     </View>
@@ -76,13 +85,13 @@ export default function FileViewerScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <IconButton onPress={() => router.back()}>
+        <IconButton onPress={() => router.back()} accessibilityLabel="Back">
           <IconArrowLeft size={19} />
         </IconButton>
         <Text style={styles.headerTitle} numberOfLines={1}>
           {file.data?.name ?? 'File'}
         </Text>
-        <IconButton onPress={() => file.data && openActions(file.data)} disabled={!file.data}>
+        <IconButton onPress={() => file.data && openActions(file.data)} disabled={!file.data} accessibilityLabel="More actions">
           <IconMoreVertical size={18} color="#fff" />
         </IconButton>
       </View>
@@ -93,7 +102,16 @@ export default function FileViewerScreen() {
         </View>
       ) : file.isError || signed.isError || !file.data || !signed.data ? (
         <View style={styles.centerFill}>
-          <Text style={styles.errorText}>Could not open this file</Text>
+          <Text style={styles.errorText}>Couldn’t open this file.</Text>
+          <Pressable
+            hitSlop={12}
+            accessibilityRole="button"
+            onPress={() => {
+              file.refetch();
+              signed.refetch();
+            }}>
+            <Text style={styles.openExternalText}>Try again</Text>
+          </Pressable>
         </View>
       ) : mimeType.startsWith('image/') ? (
         <Image source={{ uri: signed.data.url }} style={styles.image} resizeMode="contain" />
@@ -107,7 +125,7 @@ export default function FileViewerScreen() {
         // same constraint as the document scanner. Honest fallback: hand
         // it to the OS, not a fake "preview".
         <View style={styles.centerFill}>
-          <Text style={styles.unsupportedText}>Khairibo can’t preview this file type in-app yet.</Text>
+          <Text style={styles.unsupportedText}>This type of file can’t be shown here.</Text>
           <Pressable onPress={() => shareFile(file.data!)}>
             <Text style={styles.openExternalText}>Open with another app</Text>
           </Pressable>
@@ -134,7 +152,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     flex: 1,
     fontFamily: Fonts.bold,
-    fontSize: 14,
+    fontSize: 16,
     color: Colors.text,
     textAlign: 'center',
   },
@@ -147,7 +165,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontFamily: Fonts.medium,
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: Colors.textMuted,
   },
   image: {
@@ -171,7 +189,7 @@ const styles = StyleSheet.create({
   },
   audioTime: {
     fontFamily: Fonts.semiBold,
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: Colors.textMuted,
   },
   progressTrack: {
@@ -198,14 +216,14 @@ const styles = StyleSheet.create({
   },
   unsupportedText: {
     fontFamily: Fonts.medium,
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: Colors.textMuted,
     textAlign: 'center',
-    lineHeight: 19,
+    lineHeight: 21,
   },
   openExternalText: {
     fontFamily: Fonts.semiBold,
-    fontSize: 12.5,
+    fontSize: 14.5,
     color: Colors.lime,
     marginTop: 4,
   },

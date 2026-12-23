@@ -1,9 +1,24 @@
-export interface AIProvider {
-  stream(input: { message: string; context?: string }): Promise<ReadableStream>;
-  complete(input: { message: string; context?: string }): Promise<string>;
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
 }
 
-import { AnthropicProvider } from './anthropic';
+export interface AIRequest {
+  message: string;
+  /** Text of the attached files. */
+  context?: string;
+  /** Earlier turns of the same chat, oldest first. */
+  history?: ChatTurn[];
+}
+
+export interface AIProvider {
+  stream(input: AIRequest): Promise<ReadableStream>;
+  complete(input: AIRequest): Promise<string>;
+}
+
+import { ApiError } from '@/lib/errors';
+
+import { AnthropicProvider, extractTextFromImage } from './anthropic';
 import { OmniRouteProvider } from './omniroute';
 import { OpenRouterProvider } from './openrouter';
 // TODO: openai.ts (direct), gemini.ts — not implemented. ANTHROPIC_API_KEY,
@@ -40,3 +55,17 @@ export const getAIProvider = (name = process.env.AI_PROVIDER ?? 'anthropic') => 
   if (!factory) throw new Error(`Unknown or unimplemented AI provider: ${name}`);
   return factory();
 };
+
+/**
+ * Reads the words in a photo, with whichever configured service can see
+ * images. Separate from getAIProvider() because the chat model is often
+ * text-only (most free OpenRouter ones are).
+ */
+export async function readImageText(imageUrl: string): Promise<string> {
+  const { ANTHROPIC_API_KEY, OPENROUTER_API_KEY, OPENROUTER_VISION_MODEL } = process.env;
+  if (ANTHROPIC_API_KEY) return extractTextFromImage(ANTHROPIC_API_KEY, imageUrl);
+  // openrouter/free picks a free model that accepts images, so it keeps
+  // working when any single free model is withdrawn.
+  if (OPENROUTER_API_KEY) return new OpenRouterProvider(OPENROUTER_API_KEY, OPENROUTER_VISION_MODEL || 'openrouter/free').readImage(imageUrl);
+  throw new ApiError(500, 'CONFIG_ERROR', 'Reading photos needs OPENROUTER_API_KEY or ANTHROPIC_API_KEY on the server.');
+}

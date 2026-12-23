@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { IconFolder } from '@/components/icon';
+import { IconArrowLeft, IconFolder } from '@/components/icon';
+import { IconButton } from '@/components/ui/icon-button';
 import { PasscodeDots } from '@/components/ui/dots';
 import { Keypad } from '@/components/ui/keypad';
 import { useSession } from '@/stores/session';
@@ -25,6 +26,7 @@ export default function PasscodeSetupScreen() {
   function handleDigit(d: string) {
     if (digits.length >= PASSCODE_LENGTH) return;
     const next = digits + d;
+    setError(null);
     setDigits(next);
     if (next.length !== PASSCODE_LENGTH) return;
 
@@ -44,7 +46,7 @@ export default function PasscodeSetupScreen() {
         router.replace(redirectTo && redirectTo.startsWith('/') ? (redirectTo as never) : '/(tabs)');
       }, 200);
     } else {
-      setError('Passcodes didn’t match — try again');
+      setError('Those passcodes didn’t match. Choose one again.');
       setTimeout(() => {
         setFirst('');
         setDigits('');
@@ -56,19 +58,27 @@ export default function PasscodeSetupScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.body}>
-        <View style={styles.badge}>
-          <IconFolder size={24} color={Colors.limeText} strokeWidth={2} />
-        </View>
+        {redirectTo ? (
+          <IconButton onPress={() => router.back()} style={styles.back} accessibilityLabel="Back">
+            <IconArrowLeft size={19} />
+          </IconButton>
+        ) : (
+          <View style={styles.badge}>
+            <IconFolder size={24} color={Colors.limeText} strokeWidth={2} />
+          </View>
+        )}
         <Text style={styles.title}>{stage === 'create' ? 'Create a\npasscode' : 'Confirm your\npasscode'}</Text>
         <Text style={styles.subtitle}>
           {stage === 'create'
-            ? 'This locks the app locally — it never leaves your device.'
+            ? 'You’ll use it to open the app. It never leaves this phone.'
             : 'Enter it once more to confirm.'}
         </Text>
-        {error ? <Text style={styles.error}>{error}</Text> : null}
       </View>
 
       <PasscodeDots length={PASSCODE_LENGTH} filled={digits.length} />
+      <Text style={styles.error} accessibilityLiveRegion="polite">
+        {error ?? ' '}
+      </Text>
 
       <View style={styles.keypadWrap}>
         <Keypad onDigit={handleDigit} onDelete={() => setDigits((d) => d.slice(0, -1))} showBiometric={false} />
@@ -83,7 +93,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.ink,
     paddingHorizontal: Spacing.four - 6,
   },
+  // Takes the spare height, which puts the keypad within thumb reach.
   body: {
+    flex: 1,
     paddingTop: Spacing.four,
     paddingBottom: Spacing.three,
   },
@@ -96,6 +108,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 20,
   },
+  back: {
+    marginBottom: 20,
+  },
   title: {
     fontFamily: Fonts.extraBold,
     fontSize: 27,
@@ -105,18 +120,22 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontFamily: Fonts.medium,
-    fontSize: 12.5,
-    lineHeight: 19,
+    fontSize: 14.5,
+    lineHeight: 21,
     color: Colors.textMuted,
     marginTop: 10,
   },
   error: {
     fontFamily: Fonts.semiBold,
-    fontSize: 12,
+    fontSize: 14,
+    lineHeight: 20,
+    minHeight: 20,
     color: Colors.danger,
-    marginTop: 10,
+    textAlign: 'center',
+    marginTop: 14,
   },
   keypadWrap: {
-    marginTop: 26,
+    marginTop: 18,
+    paddingBottom: Spacing.four,
   },
 });

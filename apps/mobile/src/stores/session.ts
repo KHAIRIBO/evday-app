@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 
+import { queryClient } from '@/lib/query-client';
 import { secureStorage } from '@/lib/secure-storage';
+import { loadServerUrl } from '@/lib/server';
 
 // Real session store: refreshToken lives in SecureStore (OS keychain),
 // accessToken lives only in memory and is re-acquired via /api/auth/refresh
@@ -31,7 +33,6 @@ interface SessionState {
 
   setPasscode: (pin: string) => Promise<void>;
   verifyPasscode: (pin: string) => Promise<boolean>;
-  clearPasscode: () => Promise<void>;
 }
 
 async function hashPin(pin: string): Promise<string> {
@@ -47,11 +48,18 @@ export const useSession = create<SessionState>((set) => ({
   hasStoredSession: false,
 
   hydrate: async () => {
-    const [passcodeHash, refreshToken] = await Promise.all([
-      secureStorage.getItem(PASSCODE_HASH_KEY),
-      secureStorage.getItem(REFRESH_TOKEN_KEY),
-    ]);
-    set({ hasPasscode: Boolean(passcodeHash), hasStoredSession: Boolean(refreshToken), hydrated: true });
+    try {
+      const [passcodeHash, refreshToken] = await Promise.all([
+        secureStorage.getItem(PASSCODE_HASH_KEY),
+        secureStorage.getItem(REFRESH_TOKEN_KEY),
+        loadServerUrl(),
+      ]);
+      set({ hasPasscode: Boolean(passcodeHash), hasStoredSession: Boolean(refreshToken), hydrated: true });
+    } catch {
+      // The keystore can become unreadable (e.g. after a device restore).
+      // Start signed out instead of leaving the app stuck on the splash screen.
+      set({ hydrated: true });
+    }
   },
 
   setSession: async ({ accessToken, refreshToken, user }) => {
@@ -62,8 +70,11 @@ export const useSession = create<SessionState>((set) => ({
   setAccessToken: (token) => set({ accessToken: token }),
 
   clearSession: async () => {
-    await secureStorage.deleteItem(REFRESH_TOKEN_KEY);
-    set({ accessToken: null, user: null, hasStoredSession: false });
+    // The passcode goes with the session it unlocks. Left behind, it would
+    // lock out the next person who signs in on this phone.
+    await Promise.all([secureStorage.deleteItem(REFRESH_TOKEN_KEY), secureStorage.deleteItem(PASSCODE_HASH_KEY)]);
+    set({ accessToken: null, user: null, hasStoredSession: false, hasPasscode: false });
+    queryClient.clear();
   },
 
   getRefreshToken: () => secureStorage.getItem(REFRESH_TOKEN_KEY),
@@ -77,10 +88,5 @@ export const useSession = create<SessionState>((set) => ({
     const stored = await secureStorage.getItem(PASSCODE_HASH_KEY);
     if (!stored) return false;
     return (await hashPin(pin)) === stored;
-  },
-
-  clearPasscode: async () => {
-    await secureStorage.deleteItem(PASSCODE_HASH_KEY);
-    set({ hasPasscode: false });
   },
 }));

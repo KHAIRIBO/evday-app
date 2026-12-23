@@ -17,16 +17,16 @@ export const Colors = {
   limeSoftBorder: 'rgba(216,243,74,0.28)',
 
   text: '#ffffff',
-  textMuted: 'rgba(255,255,255,0.5)',
-  textFaint: 'rgba(255,255,255,0.4)',
-  textGhost: 'rgba(255,255,255,0.3)',
+  textMuted: 'rgba(255,255,255,0.7)',
+  textFaint: 'rgba(255,255,255,0.6)',
+  textGhost: 'rgba(255,255,255,0.45)',
 
   chipBg: 'rgba(255,255,255,0.07)',
   chipBorder: 'rgba(255,255,255,0.1)',
   fieldBg: '#1c1c1c',
   fieldBorder: 'rgba(255,255,255,0.1)',
 
-  danger: '#ec3013',
+  danger: '#ff6b52',
 } as const;
 
 export type ColorToken = keyof typeof Colors;

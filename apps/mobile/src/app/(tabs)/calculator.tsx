@@ -1,143 +1,153 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { IconClock, IconDelete } from '@/components/icon';
 import { CalcKey } from '@/components/ui/calc-key';
 import { IconButton } from '@/components/ui/icon-button';
-import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
+import {
+  evaluate,
+  formatExpression,
+  formatNumber,
+  MAX_LENGTH,
+  pressBracket,
+  pressDigit,
+  pressOperator,
+  pressPercent,
+  toExpression,
+} from '@/lib/calculator';
 
-type Op = '+' | '−' | '×' | '÷';
-
-function format(n: number) {
-  if (!isFinite(n)) return 'Error';
-  const rounded = Math.round(n * 1e10) / 1e10;
-  return rounded.toLocaleString('en-US', { maximumFractionDigits: 10 });
-}
-
-function apply(a: number, b: number, op: Op) {
-  switch (op) {
-    case '+':
-      return a + b;
-    case '−':
-      return a - b;
-    case '×':
-      return a * b;
-    case '÷':
-      return b === 0 ? NaN : a / b;
-  }
-}
+type Entry = { expr: string; result: number };
 
 export default function CalculatorScreen() {
-  const [current, setCurrent] = useState('0');
-  const [prev, setPrev] = useState<number | null>(null);
-  const [op, setOp] = useState<Op | null>(null);
   const [expr, setExpr] = useState('');
-  const [freshEntry, setFreshEntry] = useState(true);
+  // The calculation that produced what's on screen; null while typing.
+  const [solved, setSolved] = useState<string | null>(null);
+  const [error, setError] = useState(false);
+  const [history, setHistory] = useState<Entry[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
-  function pressDigit(d: string) {
-    if (freshEntry) {
-      setCurrent(d === '.' ? '0.' : d);
-      setFreshEntry(false);
+  const preview = evaluate(expr);
+  const showPreview = solved === null && preview !== null && /[+−×÷%(]/.test(expr.slice(1));
+
+  function edit(next: string) {
+    setError(false);
+    setSolved(null);
+    if (next.length <= MAX_LENGTH) setExpr(next);
+  }
+
+  // After "=", a digit starts a new calculation; an operator continues from the answer.
+  const digit = (d: string) => edit(pressDigit(solved === null ? expr : '', d));
+  const operator = (op: string) => edit(pressOperator(expr, op));
+
+  function equals() {
+    if (!expr || solved !== null) return;
+    if (preview === null) {
+      setError(true);
       return;
     }
-    if (d === '.' && current.includes('.')) return;
-    setCurrent((c) => (c === '0' && d !== '.' ? d : c + d));
+    setHistory((h) => [{ expr, result: preview }, ...h].slice(0, 30));
+    setSolved(expr);
+    setExpr(toExpression(preview));
   }
 
-  function pressOp(next: Op) {
-    const value = parseFloat(current);
-    if (prev !== null && op && !freshEntry) {
-      const result = apply(prev, value, op);
-      setPrev(result);
-      setExpr(`${format(result)} ${next}`);
-    } else {
-      setPrev(value);
-      setExpr(`${format(value)} ${next}`);
-    }
-    setOp(next);
-    setFreshEntry(true);
-  }
-
-  function pressEquals() {
-    if (op === null || prev === null) return;
-    const value = parseFloat(current);
-    setExpr(`${format(prev)} ${op} ${format(value)}`);
-    const result = apply(prev, value, op);
-    setCurrent(format(result));
-    setPrev(null);
-    setOp(null);
-    setFreshEntry(true);
-  }
-
-  function pressPercent() {
-    setCurrent((c) => format(parseFloat(c) / 100));
-    setFreshEntry(true);
-  }
-
-  function pressClear() {
-    setCurrent('0');
-    setPrev(null);
-    setOp(null);
+  function clear() {
     setExpr('');
-    setFreshEntry(true);
+    setSolved(null);
+    setError(false);
   }
 
-  function pressBackspace() {
-    setCurrent((c) => (c.length > 1 ? c.slice(0, -1) : '0'));
-  }
+  const small = error
+    ? 'Can’t calculate that'
+    : solved !== null
+      ? `${formatExpression(solved)} =`
+      : showPreview
+        ? `= ${formatNumber(preview)}`
+        : ' ';
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>Calculator</Text>
-          <Text style={styles.subtitle}>24 Aug · last used 11:06</Text>
-        </View>
-        <IconButton>
-          <IconClock size={18} />
+        <Text style={styles.title}>Calculator</Text>
+        <IconButton onPress={() => setHistoryOpen((o) => !o)} accent={historyOpen} accessibilityLabel="History">
+          <IconClock size={18} color={historyOpen ? Colors.limeText : Colors.text} />
         </IconButton>
       </View>
 
       <View style={styles.body}>
-        <View style={styles.out}>
-          <Text style={styles.expr} numberOfLines={1}>
-            {expr || ' '}
-          </Text>
-          <Text style={styles.val} numberOfLines={1} adjustsFontSizeToFit>
-            {current}
-          </Text>
-        </View>
+        {historyOpen ? (
+          <ScrollView style={styles.history} contentContainerStyle={styles.historyContent}>
+            {history.length === 0 ? (
+              <Text style={styles.empty}>Your calculations will show up here.</Text>
+            ) : (
+              <>
+                {history.map((h, i) => (
+                  <Pressable
+                    key={i}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
+                    onPress={() => {
+                      edit(toExpression(h.result));
+                      setHistoryOpen(false);
+                    }}>
+                    <Text style={styles.entryExpr} numberOfLines={1}>
+                      {formatExpression(h.expr)}
+                    </Text>
+                    <Text style={styles.entryResult} numberOfLines={1}>
+                      {formatNumber(h.result)}
+                    </Text>
+                  </Pressable>
+                ))}
+                <Pressable onPress={() => setHistory([])} style={styles.clear} accessibilityRole="button">
+                  <Text style={styles.clearText}>Clear history</Text>
+                </Pressable>
+              </>
+            )}
+          </ScrollView>
+        ) : (
+          <View style={styles.out}>
+            <Text style={[styles.small, error && styles.smallError]} numberOfLines={2} accessibilityLiveRegion="polite">
+              {small}
+            </Text>
+            <Text style={styles.val} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.45}>
+              {formatExpression(expr) || '0'}
+            </Text>
+          </View>
+        )}
 
         <View style={styles.grid}>
-          <CalcKey label="AC" variant="fn" onPress={pressClear} />
-          <CalcKey label="( )" variant="fn" />
-          <CalcKey label="%" variant="fn" onPress={pressPercent} />
-          <CalcKey label="÷" variant="op" onPress={() => pressOp('÷')} />
-
-          <CalcKey label="7" onPress={() => pressDigit('7')} />
-          <CalcKey label="8" onPress={() => pressDigit('8')} />
-          <CalcKey label="9" onPress={() => pressDigit('9')} />
-          <CalcKey label="×" variant="op" onPress={() => pressOp('×')} />
-
-          <CalcKey label="4" onPress={() => pressDigit('4')} />
-          <CalcKey label="5" onPress={() => pressDigit('5')} />
-          <CalcKey label="6" onPress={() => pressDigit('6')} />
-          <CalcKey label="−" variant="op" onPress={() => pressOp('−')} />
-
-          <CalcKey label="1" onPress={() => pressDigit('1')} />
-          <CalcKey label="2" onPress={() => pressDigit('2')} />
-          <CalcKey label="3" onPress={() => pressDigit('3')} />
-          <CalcKey label="+" variant="op" onPress={() => pressOp('+')} />
-
-          <View style={styles.backspace}>
-            <IconButton onPress={pressBackspace} style={styles.backspaceBtn}>
-              <IconDelete size={17} strokeWidth={2} />
-            </IconButton>
+          <View style={styles.row}>
+            <CalcKey label="AC" variant="fn" onPress={clear} />
+            <CalcKey label="( )" variant="fn" onPress={() => edit(pressBracket(expr))} />
+            <CalcKey label="%" variant="fn" onPress={() => edit(pressPercent(expr))} />
+            <CalcKey label="÷" variant="op" onPress={() => operator('÷')} />
           </View>
-          <CalcKey label="0" onPress={() => pressDigit('0')} />
-          <CalcKey label="." onPress={() => pressDigit('.')} />
-          <CalcKey label="=" variant="eq" onPress={pressEquals} />
+          {(
+            [
+              ['7', '8', '9', '×'],
+              ['4', '5', '6', '−'],
+              ['1', '2', '3', '+'],
+            ] as const
+          ).map((row) => (
+            <View key={row[0]} style={styles.row}>
+              {row.slice(0, 3).map((d) => (
+                <CalcKey key={d} label={d} onPress={() => digit(d)} />
+              ))}
+              <CalcKey label={row[3]} variant="op" onPress={() => operator(row[3])} />
+            </View>
+          ))}
+          <View style={styles.row}>
+            <IconButton
+              onPress={() => (solved === null ? edit(expr.slice(0, -1)) : clear())}
+              style={styles.backspace}
+              accessibilityLabel="Delete last digit">
+              <IconDelete size={21} strokeWidth={2} />
+            </IconButton>
+            <CalcKey label="0" onPress={() => digit('0')} />
+            <CalcKey label="." onPress={() => digit('.')} />
+            <CalcKey label="=" variant="eq" onPress={equals} />
+          </View>
         </View>
       </View>
     </SafeAreaView>
@@ -145,10 +155,7 @@ export default function CalculatorScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: Colors.ink,
-  },
+  safe: { flex: 1, backgroundColor: Colors.ink },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -157,57 +164,23 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two,
     paddingBottom: Spacing.three - 2,
   },
-  title: {
-    fontFamily: Fonts.extraBold,
-    fontSize: 21,
-    letterSpacing: -0.4,
-    color: Colors.text,
-  },
-  subtitle: {
-    fontFamily: Fonts.medium,
-    fontSize: 11,
-    color: Colors.textMuted,
-    marginTop: 3,
-  },
-  body: {
-    flex: 1,
-    paddingHorizontal: Spacing.four - 6,
-    justifyContent: 'flex-end',
-    paddingBottom: Spacing.three,
-  },
-  out: {
-    alignItems: 'flex-end',
-    paddingVertical: 18,
-    paddingHorizontal: 4,
-  },
-  expr: {
-    fontFamily: Fonts.medium,
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.42)',
-  },
-  val: {
-    fontFamily: Fonts.extraBold,
-    fontSize: 42,
-    lineHeight: 46,
-    letterSpacing: -0.8,
-    color: Colors.text,
-    marginTop: 8,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 9,
-  },
-  backspace: {
-    flexBasis: '23%',
-    flexGrow: 1,
-    height: 58,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  backspaceBtn: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 19,
-  },
+  title: { fontFamily: Fonts.extraBold, fontSize: 25, letterSpacing: -0.5, color: Colors.text },
+  body: { flex: 1, paddingHorizontal: Spacing.four - 6, paddingBottom: Spacing.three },
+  out: { flex: 1, justifyContent: 'flex-end', alignItems: 'flex-end', paddingBottom: 20, paddingHorizontal: 4 },
+  small: { fontFamily: Fonts.medium, fontSize: 18, color: Colors.textMuted, textAlign: 'right' },
+  smallError: { color: Colors.danger },
+  val: { fontFamily: Fonts.extraBold, fontSize: 54, letterSpacing: -1, color: Colors.text, marginTop: 6, textAlign: 'right' },
+  grid: { gap: 10 },
+  row: { flexDirection: 'row', gap: 10 },
+  // 'auto' undoes the button's own size, so it stretches to match the other keys.
+  backspace: { flex: 1, width: 'auto', height: 'auto', borderRadius: Radii.xxl - 1 },
+  history: { flex: 1, marginBottom: 14 },
+  historyContent: { gap: 2, paddingBottom: 8 },
+  empty: { fontFamily: Fonts.medium, fontSize: 15, color: Colors.textMuted, marginTop: 8 },
+  entry: { paddingVertical: 10, paddingHorizontal: 8, alignItems: 'flex-end', borderRadius: Radii.md },
+  pressed: { backgroundColor: Colors.chipBg },
+  entryExpr: { fontFamily: Fonts.medium, fontSize: 14, color: Colors.textMuted },
+  entryResult: { fontFamily: Fonts.bold, fontSize: 21, color: Colors.text, marginTop: 2 },
+  clear: { alignSelf: 'flex-end', padding: 8 },
+  clearText: { fontFamily: Fonts.semiBold, fontSize: 14, color: Colors.lime },
 });

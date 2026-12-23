@@ -2,9 +2,10 @@ import * as Sharing from 'expo-sharing';
 // see the comment in src/api/files.ts — /legacy is the procedural API
 import * as FileSystem from 'expo-file-system/legacy';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Alert } from 'react-native';
 
 import { filesApi } from '@/api/files';
+import { showActionSheet } from '@/components/ui/action-sheet';
+import { showDialog } from '@/components/ui/dialog';
 import type { FileRecordT } from '@workspace/shared/schema';
 
 export async function shareFile(file: FileRecordT) {
@@ -12,14 +13,14 @@ export async function shareFile(file: FileRecordT) {
     const { url } = await filesApi.signedUrl(file.id);
     const canShare = await Sharing.isAvailableAsync();
     if (!canShare) {
-      Alert.alert('Sharing unavailable', 'This device can’t open the share sheet.');
+      showDialog('Sharing unavailable', 'This device can’t open the share sheet.');
       return;
     }
-    const localPath = `${FileSystem.cacheDirectory}${file.name}`;
+    const localPath = `${FileSystem.cacheDirectory}${encodeURIComponent(file.name.replace(/[/\\:*?"<>|]/g, '_'))}`;
     const { uri } = await FileSystem.downloadAsync(url, localPath);
-    await Sharing.shareAsync(uri);
+    await Sharing.shareAsync(uri, { mimeType: file.mimeType });
   } catch (e) {
-    Alert.alert('Share failed', e instanceof Error ? e.message : 'Could not share this file');
+    showDialog('Share failed', e instanceof Error ? e.message : 'Could not share this file');
   }
 }
 
@@ -34,6 +35,7 @@ export function useFileActions(onDeleted?: () => void) {
   const toggleFavorite = useMutation({
     mutationFn: ({ id, isFavorite }: { id: string; isFavorite: boolean }) => filesApi.update(id, { isFavorite }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['files'] }),
+    onError: (e) => showDialog('Couldn’t update the file', e.message),
   });
 
   const deleteFile = useMutation({
@@ -41,27 +43,28 @@ export function useFileActions(onDeleted?: () => void) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['files'] });
       qc.invalidateQueries({ queryKey: ['analytics'] });
+      qc.invalidateQueries({ queryKey: ['activity'] });
       onDeleted?.();
     },
+    onError: (e) => showDialog('Couldn’t delete the file', e.message),
   });
 
   function openActions(file: FileRecordT) {
-    Alert.alert(file.name, undefined, [
+    showActionSheet(file.name, [
       {
-        text: file.isFavorite ? 'Remove from favorites' : 'Add to favorites',
+        label: file.isFavorite ? 'Remove from favorites' : 'Add to favorites',
         onPress: () => toggleFavorite.mutate({ id: file.id, isFavorite: !file.isFavorite }),
       },
-      { text: 'Share', onPress: () => shareFile(file) },
+      { label: 'Share', onPress: () => shareFile(file) },
       {
-        text: 'Delete',
-        style: 'destructive',
+        label: 'Delete',
+        destructive: true,
         onPress: () =>
-          Alert.alert('Delete file?', `"${file.name}" will be moved to trash.`, [
+          showDialog('Delete file?', `“${file.name}” will be removed from your files.`, [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Delete', style: 'destructive', onPress: () => deleteFile.mutate(file.id) },
           ]),
       },
-      { text: 'Cancel', style: 'cancel' },
     ]);
   }
 
