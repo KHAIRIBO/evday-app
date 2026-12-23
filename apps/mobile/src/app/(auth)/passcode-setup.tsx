@@ -3,12 +3,13 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { IconArrowLeft, IconFolder } from '@/components/icon';
+import { IconArrowLeft } from '@/components/icon';
+import { LogoTile } from '@/components/logo';
 import { IconButton } from '@/components/ui/icon-button';
 import { PasscodeDots } from '@/components/ui/dots';
 import { Keypad } from '@/components/ui/keypad';
 import { useSession } from '@/stores/session';
-import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
+import { Colors, Fonts, Spacing } from '@/constants/theme';
 
 const PASSCODE_LENGTH = 4;
 
@@ -64,7 +65,7 @@ export default function PasscodeSetupScreen() {
           </IconButton>
         ) : (
           <View style={styles.badge}>
-            <IconFolder size={24} color={Colors.limeText} strokeWidth={2} />
+            <LogoTile size={52} />
           </View>
         )}
         <Text style={styles.title}>{stage === 'create' ? 'Create a\npasscode' : 'Confirm your\npasscode'}</Text>
@@ -100,12 +101,7 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.three,
   },
   badge: {
-    width: 46,
-    height: 46,
-    borderRadius: Radii.lg,
-    backgroundColor: Colors.lime,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignSelf: 'flex-start',
     marginBottom: 20,
   },
   back: {

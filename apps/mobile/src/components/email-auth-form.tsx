@@ -1,14 +1,18 @@
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useIsFocused, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState } from 'react';
+import { Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { authApi } from '@/api/auth';
 import { ApiError } from '@/api/client';
-import { IconArrowRight, IconFolder } from '@/components/icon';
+import { IconArrowLeft, IconArrowRight } from '@/components/icon';
+import { LogoMark } from '@/components/logo';
 import { LimeButton } from '@/components/ui/buttons';
-import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
+import { Colors, Fonts, MaxContentWidth, Radii, Spacing } from '@/constants/theme';
 
+/** The k on the band: a shade of the lime, so it stays behind the title. */
+const BAND_MARK = '#c8e33a';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type Props = {
@@ -33,6 +37,18 @@ type Props = {
  */
 export function EmailAuthForm({ title, subtitle, linkPrompt, linkLabel, linkHref, signingUp = false, closed = false }: Props) {
   const router = useRouter();
+  const focused = useIsFocused();
+  const insets = useSafeAreaInsets();
+  // With the keyboard open the lime band gives its height to the form.
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => setTyping(true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setTyping(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,13 +70,30 @@ export function EmailAuthForm({ title, subtitle, linkPrompt, linkLabel, linkHref
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <KeyboardAvoidingView style={styles.flex} behavior="padding">
-      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <View style={styles.badge}>
-          <IconFolder size={24} color={Colors.limeText} strokeWidth={2} />
+    <KeyboardAvoidingView style={styles.screen} behavior="padding">
+      {focused && <StatusBar style="dark" />}
+      <View style={[styles.band, { paddingTop: insets.top + 12 }]}>
+        <View style={styles.bandMark} pointerEvents="none">
+          <LogoMark size={300} color={BAND_MARK} />
         </View>
-        <Text style={styles.title}>{title}</Text>
+        <Pressable
+          style={({ pressed }) => [styles.back, pressed && styles.backPressed]}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/(auth)/welcome'))}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel="Back">
+          <IconArrowLeft size={20} color={Colors.limeText} />
+        </Pressable>
+        <Text style={[styles.title, { marginTop: typing ? 14 : 72 }]} accessibilityRole="header">
+          {title}
+        </Text>
+      </View>
+
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + Spacing.four }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}>
         <Text style={styles.subtitle}>{subtitle}</Text>
 
         {!closed && (
@@ -97,55 +130,66 @@ export function EmailAuthForm({ title, subtitle, linkPrompt, linkLabel, linkHref
           <Text style={styles.linkPrompt}>{linkPrompt} </Text>
           <Text style={styles.linkLabel}>{linkLabel}</Text>
         </Pressable>
-
-        <Pressable style={styles.linkRow} onPress={() => router.push('/server')} accessibilityRole="button">
-          <Text style={styles.linkPrompt}>Server address</Text>
-        </Pressable>
       </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: {
+  screen: {
     flex: 1,
     backgroundColor: Colors.ink,
-    paddingHorizontal: Spacing.four - 6,
+  },
+  band: {
+    backgroundColor: Colors.lime,
+    borderBottomLeftRadius: 32,
+    borderBottomRightRadius: 32,
+    paddingHorizontal: Spacing.four,
+    paddingBottom: 26,
+    overflow: 'hidden',
+  },
+  bandMark: {
+    position: 'absolute',
+    right: -46,
+    bottom: -62,
+  },
+  back: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(19,19,19,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backPressed: {
+    backgroundColor: 'rgba(19,19,19,0.2)',
   },
   flex: {
     flex: 1,
   },
   body: {
     flexGrow: 1,
-    paddingVertical: Spacing.four,
-    justifyContent: 'center',
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    paddingTop: 26,
+    paddingHorizontal: Spacing.four,
     gap: Spacing.three,
-  },
-  badge: {
-    width: 46,
-    height: 46,
-    borderRadius: Radii.lg,
-    backgroundColor: Colors.lime,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
   },
   title: {
     fontFamily: Fonts.extraBold,
-    fontSize: 27,
-    lineHeight: 32,
-    letterSpacing: -0.5,
-    color: Colors.text,
+    fontSize: 34,
+    lineHeight: 38,
+    letterSpacing: -1,
+    color: Colors.limeText,
   },
   subtitle: {
     fontFamily: Fonts.medium,
-    fontSize: 14.5,
-    lineHeight: 21,
+    fontSize: 15.5,
+    lineHeight: 23,
     color: Colors.textMuted,
   },
   fieldWrap: {
-    marginTop: Spacing.two,
   },
   fieldLabel: {
     fontFamily: Fonts.semiBold,
@@ -154,16 +198,16 @@ const styles = StyleSheet.create({
     marginBottom: 7,
   },
   input: {
-    height: 54,
+    height: 58,
     borderRadius: Radii.lg,
     backgroundColor: Colors.panel,
     borderWidth: 1,
     borderColor: Colors.fieldBorder,
     color: Colors.text,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 0,
     fontFamily: Fonts.medium,
-    fontSize: 15,
+    fontSize: 16,
   },
   error: {
     fontFamily: Fonts.medium,

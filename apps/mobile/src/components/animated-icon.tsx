@@ -1,10 +1,10 @@
-import { Image } from 'expo-image';
 import * as SplashScreen from 'expo-splash-screen';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { Keyframe } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { LogoTile } from '@/components/logo';
 import { Colors } from '@/constants/theme';
 
 const fadeOut = new Keyframe({ 0: { opacity: 1 }, 100: { opacity: 0 } });
@@ -16,7 +16,7 @@ export function AnimatedSplashOverlay() {
 
   if (!visible) return null;
 
-  const image = <Image style={styles.image} source={require('@/assets/images/splash-icon.png')} />;
+  const image = <LogoTile size={76} />;
 
   return animate ? (
     <Animated.View
@@ -40,7 +40,6 @@ export function AnimatedSplashOverlay() {
 }
 
 const styles = StyleSheet.create({
-  image: { width: 76, height: 76 },
   overlay: {
     ...StyleSheet.absoluteFill,
     backgroundColor: Colors.ink,

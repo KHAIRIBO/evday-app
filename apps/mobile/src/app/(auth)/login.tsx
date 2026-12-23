@@ -4,11 +4,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError, refreshSession } from '@/api/client';
-import { IconFolder } from '@/components/icon';
+import { LogoTile } from '@/components/logo';
 import { PasscodeDots } from '@/components/ui/dots';
 import { Keypad } from '@/components/ui/keypad';
 import { useSession } from '@/stores/session';
-import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
+import { Colors, Fonts, Spacing } from '@/constants/theme';
 
 const PASSCODE_LENGTH = 4;
 
@@ -19,11 +19,10 @@ export default function LoginScreen() {
   const [digits, setDigits] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [serverFailed, setServerFailed] = useState(false);
 
   // No refresh token on this device at all — nothing to unlock. Straight
-  // to the login screen (covers first-ever launch and post-logout).
-  if (!hasStoredSession) return <Redirect href="/(auth)/signin" />;
+  // to the welcome screen (covers first-ever launch and post-logout).
+  if (!hasStoredSession) return <Redirect href="/(auth)/welcome" />;
   // A session exists but passcode setup never finished (app closed
   // mid-flow) — finish it before unlocking into the app.
   if (!hasPasscode) return <Redirect href="/(auth)/passcode-setup" />;
@@ -40,7 +39,6 @@ export default function LoginScreen() {
       // screen redirects to sign-in.
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Couldn’t unlock. Try again.');
-      setServerFailed(true);
     }
     setBusy(false);
     setDigits('');
@@ -87,9 +85,10 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.body}>
-        <View style={styles.badge}>
-          <IconFolder size={24} color={Colors.limeText} strokeWidth={2} />
-        </View>
+        {/* Holding the logo opens the server address: the way back if a wrong one was saved. */}
+        <Pressable style={styles.badge} onLongPress={() => router.push('/server')} delayLongPress={1200} accessible={false}>
+          <LogoTile size={52} />
+        </Pressable>
         <Text style={styles.title}>Welcome back</Text>
         <Text style={styles.subtitle}>Enter your passcode, or use your fingerprint or face.</Text>
       </View>
@@ -107,11 +106,6 @@ export default function LoginScreen() {
         <Pressable onPress={forgotPasscode} accessibilityRole="button">
           <Text style={styles.forgot}>Forgot passcode?</Text>
         </Pressable>
-        {serverFailed && (
-          <Pressable onPress={() => router.push('/server')} accessibilityRole="button">
-            <Text style={styles.forgot}>Server address</Text>
-          </Pressable>
-        )}
       </View>
     </SafeAreaView>
   );
@@ -130,12 +124,7 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.three,
   },
   badge: {
-    width: 46,
-    height: 46,
-    borderRadius: Radii.lg,
-    backgroundColor: Colors.lime,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignSelf: 'flex-start',
     marginBottom: 20,
   },
   title: {

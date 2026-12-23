@@ -70,7 +70,7 @@ export default function ProfileScreen() {
             if (refreshToken) await authApi.logout(refreshToken).catch(() => {});
           } finally {
             await useSession.getState().clearSession();
-            router.replace('/(auth)/signin');
+            router.replace('/(auth)/welcome');
           }
         },
       },

@@ -11,7 +11,7 @@ import { Colors, Fonts, Radii, Spacing } from '@/constants/theme';
 import { queryClient } from '@/lib/query-client';
 import { checkServer, getServerUrl, normalizeServerUrl, saveServerUrl } from '@/lib/server';
 
-/** Where the app finds its API. Reachable from sign-in, the lock screen and Profile. */
+/** Where the app finds its API. Reachable from Profile, and by holding the logo on the welcome and lock screens. */
 export default function ServerScreen() {
   const router = useRouter();
   const [value, setValue] = useState(getServerUrl());
