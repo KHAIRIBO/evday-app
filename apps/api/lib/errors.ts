@@ -8,7 +8,7 @@ export class ApiError extends Error {
 }
 
 /** supabase-js reports getting no answer at all as an ordinary error ending in this text. */
-function isDatabaseUnreachable(error: unknown) {
+export function isDatabaseUnreachable(error: unknown) {
   // A plain TypeError comes from one of our own fetch calls, not from the database.
   return !(error instanceof TypeError) && /fetch failed$/.test((error as { message?: string } | null)?.message ?? '');
 }

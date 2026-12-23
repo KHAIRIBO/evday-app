@@ -4,7 +4,7 @@ import type { NextRequest } from 'next/server';
 import { assertAppOpen, getControls } from './controls';
 import { ApiError } from './errors';
 
-// Edge-safe on purpose (jose only, no node:crypto) — requireUser is used
+// Edge-safe on purpose (no node:crypto) — requireUser is used
 // by the assistant streaming route, which runs on the Edge Runtime per
 // architecture.md. Token hashing (node:crypto) lives in lib/tokens.ts.
 
