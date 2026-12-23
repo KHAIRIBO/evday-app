@@ -39,6 +39,7 @@ function CodeForm({ email, onBack }: { email: string; onBack: () => void }) {
       <p>
         If <b>{email}</b> is an admin, a 6-digit code is on its way. It works for 10 minutes.
       </p>
+      <small>No email after a minute? Look in the spam folder, and check that this is the address in ADMIN_EMAILS.</small>
       <input type="hidden" name="email" value={email} />
       <label className="field">
         <span>Code</span>

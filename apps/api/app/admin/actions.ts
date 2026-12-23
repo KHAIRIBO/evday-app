@@ -37,7 +37,12 @@ export async function sendCode(_: LoginState, form: FormData): Promise<LoginStat
     return { step: 'code', email };
   } catch (error) {
     console.error('[admin] sign-in code not sent:', (error as Error).message);
-    return { step: 'email', email, error: explain(error) };
+    const mailTrouble = (error as { code?: string }).code === 'EMAIL_NOT_SENT';
+    return {
+      step: 'email',
+      email,
+      error: mailTrouble ? 'The email couldn’t be sent. Check the KP_SMTP settings; Gmail needs an app password there.' : explain(error),
+    };
   }
 }
 

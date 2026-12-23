@@ -1,3 +1,5 @@
+import { lookup } from 'node:dns/promises';
+
 import nodemailer from 'nodemailer';
 import { Resend } from 'resend';
 
@@ -72,11 +74,7 @@ export async function sendVerificationCode(email: string, code: string) {
   throw new Error('No email transport configured (KP_SMTP_HOST or RESEND_API_KEY required in production)');
 }
 
-let transporter: ReturnType<typeof nodemailer.createTransport> | null = null;
-
-function getTransporter() {
-  if (transporter) return transporter;
-
+async function getTransporter() {
   const host = process.env.KP_SMTP_HOST;
   const port = Number(process.env.KP_SMTP_PORT ?? 587);
   const user = process.env.KP_SMTP_USER;
@@ -91,11 +89,24 @@ function getTransporter() {
   const secure = mode === 'ssl';
   const requireTLS = mode === 'tls';
 
-  transporter = nodemailer.createTransport({ host, port, secure, requireTLS, auth: { user, pass } });
-  return transporter;
+  // Left alone, nodemailer asks the network's DNS servers itself. Not every network answers
+  // that, and each email then took two minutes, so the system's own lookup is used instead.
+  const { address } = await lookup(host, { order: 'ipv4first' });
+
+  return nodemailer.createTransport({
+    host: address,
+    port,
+    secure,
+    requireTLS,
+    auth: { user, pass },
+    tls: { servername: host }, // the certificate is still checked against the name
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+  });
 }
 
 async function sendViaSmtp(input: { to: string; subject: string; text: string; html: string }) {
   const from = process.env.KP_EMAIL_FROM ?? process.env.KP_SMTP_USER!;
-  await getTransporter().sendMail({ from, ...input });
+  await (await getTransporter()).sendMail({ from, ...input });
 }

@@ -55,7 +55,12 @@ export async function requestVerificationCode(email: string, purpose: CodePurpos
   await sql`
     insert into codes (email, purpose, code_hash, expires_at)
     values (${email}, ${purpose}, ${hash}, now() + ${`${CODE_TTL_MINUTES} minutes`}::interval)`;
-  await sendVerificationCode(email, code);
+  try {
+    await sendVerificationCode(email, code);
+  } catch (error) {
+    console.error('[email] code not sent:', (error as Error).message);
+    throw new ApiError(502, 'EMAIL_NOT_SENT', 'The email with the code couldn’t be sent. Try again in a minute.');
+  }
 }
 
 /**
