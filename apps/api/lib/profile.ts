@@ -13,3 +13,8 @@ export async function getProfileId(authUserId: string): Promise<string> {
   if (!data) throw new ApiError(404, 'PROFILE_NOT_FOUND', 'No profile for this account');
   return data.id;
 }
+
+/** "Last seen" in the dashboard. A failure is ignored: it must never stop someone from signing in. */
+export async function markSeen(authUserId: string) {
+  await admin.from('profiles').update({ last_seen_at: new Date().toISOString() }).eq('user_id', authUserId);
+}

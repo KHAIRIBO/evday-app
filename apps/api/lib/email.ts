@@ -42,7 +42,7 @@ function buildContent(code: string) {
  *      production) so the auth flow stays testable with neither
  *      configured. Dead code in this project now that SMTP is set.
  */
-export async function sendVerificationCode(email: string, code: string, _purpose: 'register' | 'login') {
+export async function sendVerificationCode(email: string, code: string) {
   const { subject, text, html } = buildContent(code);
 
   if (process.env.KP_SMTP_HOST) {

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { logActivity } from '@/lib/activity';
 import { requireUser } from '@/lib/auth';
-import { errorResponse, validationError } from '@/lib/errors';
+import { ApiError, errorResponse, validationError } from '@/lib/errors';
 import { getProfileId } from '@/lib/profile';
 import { admin } from '@/lib/supabase-admin';
 
@@ -29,6 +29,10 @@ export async function POST(req: NextRequest) {
     const profileId = await getProfileId(user.id);
     const parsed = CreateFileInput.safeParse(await req.json());
     if (!parsed.success) return validationError(parsed.error);
+    // Otherwise naming someone else's path here would hand out a download link to their file.
+    if (!parsed.data.storagePath.startsWith(`user/${user.id}/files/`)) {
+      throw new ApiError(403, 'FORBIDDEN', 'That file doesn’t belong to this account');
+    }
 
     const { data, error } = await admin
       .from('files')

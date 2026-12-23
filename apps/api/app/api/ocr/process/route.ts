@@ -2,6 +2,7 @@ import { OcrProcessInput, OcrResult } from '@workspace/shared/schema';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { requireUser } from '@/lib/auth';
+import { getSettings } from '@/lib/controls';
 import { ApiError, errorResponse, validationError } from '@/lib/errors';
 import { getProfileId } from '@/lib/profile';
 import { admin } from '@/lib/supabase-admin';
@@ -21,6 +22,7 @@ function toRecord(row: Record<string, unknown>) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser(req);
+    if (!(await getSettings()).scanOn) throw new ApiError(403, 'FEATURE_OFF', 'Scanning is turned off right now.');
     const profileId = await getProfileId(user.id);
     const parsed = OcrProcessInput.safeParse(await req.json());
     if (!parsed.success) return validationError(parsed.error);

@@ -207,6 +207,20 @@ export const AuthTokens = z.object({
 export type AuthTokensT = z.infer<typeof AuthTokens>;
 
 // ============================================================
+// App state — GET /api/app, no sign-in needed. What the owner decided in the
+// dashboard (/admin), as far as the phone has to know.
+// ============================================================
+export const AppState = z.object({
+  /** The text to show instead of the app, or null when it's open. */
+  maintenance: z.string().nullable(),
+  announcement: z.object({ text: z.string(), url: z.string().nullable() }).nullable(),
+  signupsOpen: z.boolean(),
+  assistantOn: z.boolean(),
+  scanOn: z.boolean(),
+});
+export type AppStateT = z.infer<typeof AppState>;
+
+// ============================================================
 // Profile — GET/PATCH /api/profile
 // ============================================================
 export const ProfileRecord = z.object({

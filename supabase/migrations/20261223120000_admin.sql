@@ -79,6 +79,18 @@ as $$
   select coalesce(sum(size), 0)::bigint from public.files where user_id = p_profile and is_deleted = false;
 $$;
 
+create or replace function questions_last_day(p_profile uuid)
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select count(*)
+  from public.ai_messages m join public.ai_conversations c on c.id = m.conversation_id
+  where c.user_id = p_profile and m.role = 'user' and m.created_at > now() - interval '24 hours';
+$$;
+
 create or replace function admin_overview()
 returns jsonb
 language sql
@@ -215,12 +227,14 @@ grant all on all tables in schema public to service_role;
 -- Postgres lets everyone call a new function unless told otherwise, and these
 -- skip row level security.
 revoke all on function storage_used(uuid) from public, anon, authenticated;
+revoke all on function questions_last_day(uuid) from public, anon, authenticated;
 revoke all on function admin_overview() from public, anon, authenticated;
 revoke all on function admin_users(text, text, text, integer, integer, uuid) from public, anon, authenticated;
 revoke all on function admin_database() from public, anon, authenticated;
 revoke all on function user_analytics_summary(uuid, text) from public, anon, authenticated;
 
 grant execute on function storage_used(uuid) to service_role;
+grant execute on function questions_last_day(uuid) to service_role;
 grant execute on function admin_overview() to service_role;
 grant execute on function admin_users(text, text, text, integer, integer, uuid) to service_role;
 grant execute on function admin_database() to service_role;

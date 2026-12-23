@@ -1,4 +1,5 @@
 import { REFRESH_TOKEN_TTL_SECONDS, signAccessToken } from './auth';
+import { getSettings } from './controls';
 import { sendVerificationCode } from './email';
 import { ApiError } from './errors';
 import { admin } from './supabase-admin';
@@ -7,6 +8,16 @@ import { generateEmailCode, generateRefreshToken, hashToken } from './tokens';
 const CODE_TTL_MINUTES = 10;
 const RESEND_COOLDOWN_SECONDS = 60;
 const MAX_CODES_PER_HOUR = 5;
+
+/** 'admin' codes open the dashboard and nothing else; the other two only work in the app. */
+export type CodePurpose = 'register' | 'login' | 'admin';
+
+/** The same answer for every address, so it doesn't tell which ones have an account. */
+export async function assertSignupsOpen() {
+  if (!(await getSettings()).signupsOpen) {
+    throw new ApiError(403, 'SIGNUPS_CLOSED', 'New sign-ups are closed right now. If you already have an account, log in instead.');
+  }
+}
 
 /**
  * Register and login are both just "send a code to this email" — the
@@ -21,7 +32,7 @@ const MAX_CODES_PER_HOUR = 5;
  * which is a courtesy display, not a security boundary. Anyone can call
  * this endpoint directly.
  */
-export async function requestVerificationCode(email: string, purpose: 'register' | 'login') {
+export async function requestVerificationCode(email: string, purpose: CodePurpose) {
   if (purpose === 'login') {
     const { data: profile, error } = await admin.from('profiles').select('id').eq('email', email).maybeSingle();
     if (error) throw new ApiError(500, 'DB_ERROR', error.message);
@@ -62,12 +73,12 @@ export async function requestVerificationCode(email: string, purpose: 'register'
   });
   if (error) throw new ApiError(500, 'DB_ERROR', error.message);
 
-  await sendVerificationCode(email, code, purpose);
+  await sendVerificationCode(email, code);
 }
 
 interface EmailVerificationRow {
   id: string;
-  purpose: 'register' | 'login';
+  purpose: CodePurpose;
   code_hash: string;
   attempts: number;
   max_attempts: number;
@@ -79,11 +90,12 @@ interface EmailVerificationRow {
  * generic "invalid" for all three — the mobile screen shows a different
  * message for each.
  */
-export async function consumeVerificationCode(email: string, code: string): Promise<{ purpose: 'register' | 'login' }> {
+export async function consumeVerificationCode(email: string, code: string, purposes: CodePurpose[]): Promise<{ purpose: CodePurpose }> {
   const { data: row, error } = await admin
     .from('email_verifications')
     .select('id, purpose, code_hash, attempts, max_attempts, expires_at')
     .eq('email', email)
+    .in('purpose', purposes)
     .is('consumed_at', null)
     .order('created_at', { ascending: false })
     .limit(1)
@@ -99,10 +111,20 @@ export async function consumeVerificationCode(email: string, code: string): Prom
     throw new ApiError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts — request a new code');
   }
 
-  if (hashToken(code) !== row.code_hash) {
-    await admin.from('email_verifications').update({ attempts: row.attempts + 1 }).eq('id', row.id);
-    throw new ApiError(400, 'CODE_INVALID', 'Invalid verification code');
-  }
+  // The guess is counted before it is checked, and only if nobody else counted one
+  // in between. Otherwise many guesses sent at once would all pass the limit above.
+  const { data: counted, error: countErr } = await admin
+    .from('email_verifications')
+    .update({ attempts: row.attempts + 1 })
+    .eq('id', row.id)
+    .eq('attempts', row.attempts)
+    .is('consumed_at', null)
+    .select('id')
+    .maybeSingle();
+  if (countErr) throw new ApiError(500, 'DB_ERROR', countErr.message);
+  if (!counted) throw new ApiError(429, 'TOO_MANY_ATTEMPTS', 'Another attempt is being checked. Try again.');
+
+  if (hashToken(code) !== row.code_hash) throw new ApiError(400, 'CODE_INVALID', 'Invalid verification code');
 
   await admin.from('email_verifications').update({ consumed_at: new Date().toISOString() }).eq('id', row.id);
   return { purpose: row.purpose };

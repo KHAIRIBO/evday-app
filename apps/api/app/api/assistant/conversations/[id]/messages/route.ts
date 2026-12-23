@@ -5,6 +5,7 @@ import { logActivity } from '@/lib/activity';
 import { assertOwnsConversation, gatherContext, recentHistory, withPersistence } from '@/lib/assistant';
 import { requireUser } from '@/lib/auth';
 import { ApiError, errorResponse, validationError } from '@/lib/errors';
+import { assertMayAsk } from '@/lib/limits';
 import { getProfileId } from '@/lib/profile';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { admin } from '@/lib/supabase-admin';
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (!parsed.success) return validationError(parsed.error);
     const { message, attachments } = parsed.data;
 
+    await assertMayAsk(profileId);
     const allowed = await checkRateLimit(profileId, 'assistant');
     if (!allowed) throw new ApiError(429, 'RATE_LIMITED', 'Assistant rate limit exceeded — try again later');
 
