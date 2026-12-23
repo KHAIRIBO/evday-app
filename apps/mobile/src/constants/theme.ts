@@ -1,5 +1,5 @@
 /**
- * Khairibo app theme — fixed dark palette (lime / ink / panel), matching
+ * evday’s theme — fixed dark palette (lime / ink / panel), matching
  * the product design (claude.ai/design "Personal Workspace App - Modern
  * Design"). Not a light/dark adaptive theme — this look is the product.
  */

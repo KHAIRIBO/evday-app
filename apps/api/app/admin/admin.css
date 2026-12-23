@@ -73,7 +73,16 @@
   font-size: 18px;
   font-weight: 800;
   letter-spacing: -0.01em;
+  line-height: 1.1;
   text-decoration: none;
+}
+
+.adm .brand small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
 .adm .brand img {

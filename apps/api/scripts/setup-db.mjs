@@ -171,7 +171,7 @@ async function createTables(client) {
   ).rows;
   if (!record && others) {
     say(`This database already has ${others} ${others === 1 ? 'table' : 'tables'}, so another app may be using it.`);
-    if (!(await agrees('Add khairibo’s tables next to them?'))) throw new Stop('Nothing was changed.');
+    if (!(await agrees('Add evday’s tables next to them?'))) throw new Stop('Nothing was changed.');
   }
 
   // All or nothing: a file that fails halfway leaves nothing behind.
@@ -184,7 +184,7 @@ async function createTables(client) {
     for (const name of files) {
       say(`Running database/${name}`);
       await client.query(readFileSync(SQL_FILES + name, 'utf8')).catch((error) => {
-        throw error.code === '42P07' ? new Stop(`The database already has a table with one of khairibo’s names (${error.message}). Use an empty database. Nothing was changed.`) : error;
+        throw error.code === '42P07' ? new Stop(`The database already has a table with one of evday’s names (${error.message}). Use an empty database. Nothing was changed.`) : error;
       });
       await client.query('insert into setup_files (name) values ($1)', [name]);
     }

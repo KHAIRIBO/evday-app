@@ -1,10 +1,10 @@
-# khairibo
+# evday by khairibo
 
 A personal workspace app — files, notes, an AI assistant, and a calculator in one place. Built as an Expo (React Native) mobile app backed by a Next.js API and a PostgreSQL database. The same server also holds the app's website, where people download the APK, and an admin dashboard to control the app and its users.
 
 > **Status:** active development. Auth, files, notes, the AI assistant, weather, and analytics are wired to a real backend and database — no mock data. Document scanning is real OCR text-extraction (not edge-detection/perspective correction — see [Known limitations](#known-limitations)), and Google Drive integration is planned, not built.
 
-![khairibo app preview — sign-in, Touch ID, email verification, home, calculator, files, and AI chat screens](docs/screenshots/app-preview.png)
+![evday app preview — sign-in, Touch ID, email verification, home, calculator, files, and AI chat screens](docs/screenshots/app-preview.png)
 
 ---
 
@@ -113,7 +113,7 @@ one later, add a new file there: `pnpm db:setup` runs every file once.
 ## Monorepo structure
 
 ```
-khairibo/
+evday-app/
 ├── apps/
 │   ├── mobile/          # Expo / React Native app
 │   │   ├── src/app/     # Expo Router screens (file-based routing)
@@ -125,7 +125,7 @@ khairibo/
 │       ├── app/admin/    # The admin dashboard
 │       ├── app/api/      # Route handlers (REST-ish JSON API)
 │       ├── database/     # The tables, as SQL files
-│       ├── public/       # khairibo.apk, the file the website offers
+│       ├── public/       # evday.apk, the file the website offers
 │       ├── scripts/      # pnpm db:setup
 │       ├── lib/          # Database, auth, email, limits, files
 │       └── providers/    # AI providers
@@ -210,7 +210,7 @@ Scan the QR code with Expo Go (Android) or the Camera app (iOS), or press `a` / 
 
 The first page of the server: what the app does, the download button, how to install it and what happens to people's files. On a computer it also shows a QR code that opens the page on a phone.
 
-The button offers `apps/api/public/khairibo.apk`. To publish a new version of the app, raise `version` and `android.versionCode` in `apps/mobile/app.json`, build the APK, replace that file, write the same two numbers in `apps/api/public/khairibo.json` and restart (or rebuild) the server. Phones with a lower `build` then show “New version ready” with a download button; under App control you can switch that off, make the update required and write what’s new. Without the file, the page says that there is no download yet.
+The button offers `apps/api/public/evday.apk`. To publish a new version of the app, raise `version` and `android.versionCode` in `apps/mobile/app.json`, build the APK, replace that file, write the same two numbers in `apps/api/public/evday.json` and restart (or rebuild) the server. Leave `android.package` as it is: with another one, Android installs a second app instead of updating the first. Phones with a lower `build` then show “New version ready” with a download button; under App control you can switch that off, make the update required and write what’s new. Without the file, the page says that there is no download yet.
 
 ## Admin dashboard
 
@@ -235,7 +235,7 @@ The server runs on [Vercel](https://vercel.com) as it is. The app then also work
 3. Under **Environment Variables**, press **Add New**, choose **Import .env**, pick `apps/api/.env` and save.
 4. Deploy. For a project that is already deployed, open **Deployments** and choose **Redeploy** in the menu of the newest one: settings only apply to new deployments.
 5. Open `/admin` on the new address. If a setting is missing, the page names it.
-6. The app has the server's address built in. Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to the new `https://` address, build the APK again and replace `apps/api/public/khairibo.apk`.
+6. The app has the server's address built in. Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to the new `https://` address, build the APK again and replace `apps/api/public/evday.apk`.
 
 From then on, every push to `main` updates the website.
 

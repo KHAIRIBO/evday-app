@@ -3,10 +3,7 @@ import { lookup } from 'node:dns/promises';
 import nodemailer from 'nodemailer';
 import { Resend } from 'resend';
 
-const BRAND = 'khairibo'; // "King Pharma & Colis" appeared nowhere else in
-// this project — every other surface (app name, theme, icon) says
-// khairibo, so that's what ships in the email. Flagged to the user rather
-// than silently guessing which name is the mistake.
+const BRAND = 'evday by khairibo';
 
 function buildContent(code: string) {
   const subject = `Your verification code — ${BRAND}`;
@@ -107,6 +104,8 @@ async function getTransporter() {
 }
 
 async function sendViaSmtp(input: { to: string; subject: string; text: string; html: string }) {
-  const from = process.env.KP_EMAIL_FROM ?? process.env.KP_SMTP_USER!;
+  const sender = process.env.KP_EMAIL_FROM || process.env.KP_SMTP_USER!;
+  // An address on its own gets the app's name, so the inbox shows who the email is from.
+  const from = sender.includes('<') ? sender : { name: BRAND, address: sender };
   await (await getTransporter()).sendMail({ from, ...input });
 }

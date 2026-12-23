@@ -51,7 +51,7 @@ const DEFAULTS: AppSettings = {
   updateNotes: null,
 };
 
-export const DEFAULT_MAINTENANCE_MESSAGE = 'We’re working on khairibo and will be back soon. Your files and notes are safe.';
+export const DEFAULT_MAINTENANCE_MESSAGE = 'We’re working on evday and will be back soon. Your files and notes are safe.';
 
 /** As stored right now, for the dashboard. */
 export async function readSettings(): Promise<AppSettings> {

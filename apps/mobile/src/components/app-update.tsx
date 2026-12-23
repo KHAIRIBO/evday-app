@@ -18,7 +18,7 @@ export function useAppUpdate() {
 /** The browser downloads the APK; Android then installs it over this version. */
 export function downloadUpdate(build: number) {
   // The build in the address keeps a browser from handing out the APK it downloaded last time.
-  const url = `${getServerUrl()}/khairibo.apk?v=${build}`;
+  const url = `${getServerUrl()}/evday.apk?v=${build}`;
   Linking.openURL(url).catch(() => showDialog('Couldn’t open the download', url));
 }
 
@@ -47,7 +47,7 @@ export function UpdateHost() {
             {required ? 'Update to continue' : 'New version ready'}
           </Text>
           <Text style={styles.message}>
-            {`khairibo ${version} is here. Download it, then open the file to install it. Your files and notes stay.`}
+            {`evday ${version} is here. Download it, then open the file to install it. Your files and notes stay.`}
           </Text>
           {notes ? (
             <ScrollView style={styles.notes} bounces={false}>

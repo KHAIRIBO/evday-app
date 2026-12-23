@@ -16,7 +16,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <header className="side">
         <Link href="/admin" className="brand">
           <Image src={icon} alt="" width={32} height={32} />
-          khairibo
+          <span>
+            evday <small>by khairibo</small>
+          </span>
         </Link>
         <Nav />
         <form action={signOut} className="me">

@@ -21,7 +21,7 @@ export default async function LoginPage() {
   return (
     <main className="login">
       <Image src={icon} alt="" width={56} height={56} />
-      <h1>khairibo dashboard</h1>
+      <h1>evday dashboard</h1>
       {missing.length ? (
         <SettingsMissing names={missing} />
       ) : problem ? (

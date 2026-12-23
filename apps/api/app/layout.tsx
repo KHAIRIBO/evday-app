@@ -13,7 +13,7 @@ const archivo = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'khairibo',
+  title: 'evday by khairibo',
   description: 'Files, notes and an assistant that reads them, in one app for Android.',
 };
 

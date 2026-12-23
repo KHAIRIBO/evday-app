@@ -56,7 +56,7 @@ export default function WelcomeScreen() {
 
       <View style={[styles.body, { paddingBottom: insets.bottom + Spacing.four }]}>
         <Text style={styles.name} accessibilityRole="header">
-          khairibo
+          evday <Text style={styles.maker}>by khairibo</Text>
         </Text>
         <Text style={styles.line}>Your files, your notes and an assistant that reads them.</Text>
         <View style={styles.buttons}>
@@ -96,6 +96,12 @@ const styles = StyleSheet.create({
     lineHeight: 50,
     letterSpacing: -1.6,
     color: Colors.text,
+  },
+  maker: {
+    fontFamily: Fonts.semiBold,
+    fontSize: 20,
+    letterSpacing: -0.3,
+    color: Colors.textMuted,
   },
   line: {
     fontFamily: Fonts.medium,

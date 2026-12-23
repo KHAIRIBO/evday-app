@@ -64,6 +64,13 @@ body:has(.site) {
   gap: 12px;
   font-size: 21px;
   font-weight: 800;
+  line-height: 1.1;
+}
+
+.site .brand small {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 /* The icon is lime too, so it gets the black tile behind it. */

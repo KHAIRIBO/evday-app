@@ -15,7 +15,7 @@ import scan from './shots/scan.webp';
 import './site.css';
 
 export const metadata: Metadata = {
-  title: 'khairibo: files, notes and an assistant for Android',
+  title: 'evday by khairibo: files, notes and an assistant for Android',
   description: 'Keep your files and notes in one Android app, scan papers into text, and ask an assistant about any of them.',
 };
 
@@ -38,7 +38,7 @@ function Download({ bytes }: { bytes: number }) {
   if (!bytes) return <p className="none">The app isn’t here to download yet. Come back soon.</p>;
   return (
     <div className="get">
-      <a className="button" href="/khairibo.apk" download>
+      <a className="button" href="/evday.apk" download>
         Download for Android
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 4v11m0 0 5-5m-5 5-5-5M5 20h14" />
@@ -75,7 +75,9 @@ export default async function HomePage() {
       <header className="wrap top">
         <span className="brand">
           <Image src={icon} alt="" width={40} height={40} priority />
-          khairibo
+          <span>
+            evday <small>by khairibo</small>
+          </span>
         </span>
         <a href="#install">How to install</a>
       </header>
@@ -89,7 +91,7 @@ export default async function HomePage() {
             </span>
           </h1>
           <div className="intro">
-            <p>khairibo keeps them in one app on your phone. Sign in with your email. There is no password to remember.</p>
+            <p>evday keeps them in one app on your phone. Sign in with your email. There is no password to remember.</p>
             <Download bytes={bytes} />
             {settings && !settings.signupsOpen && <p>New sign-ups are closed right now. If you have an account, you can still log in.</p>}
           </div>
@@ -135,7 +137,7 @@ export default async function HomePage() {
               </li>
               <li>
                 <h3>Sign in</h3>
-                <p>Go back, tap Install and open khairibo. Type your email, then the 6-digit code you get.</p>
+                <p>Go back, tap Install and open evday. Type your email, then the 6-digit code you get.</p>
               </li>
             </ol>
             <Download bytes={bytes} />
@@ -143,7 +145,7 @@ export default async function HomePage() {
             <div className="facts">
               <h2>What happens to your files</h2>
               <div>
-                <p>Files and notes are stored on khairibo’s server under your account, so they are still there when you change phones. Other users can’t open them.</p>
+                <p>Files and notes are stored on evday’s server under your account, so they are still there when you change phones. Other users can’t open them.</p>
                 <p>Questions for the assistant, the files you attach to them and the papers you scan are sent to an AI service, which reads them to answer you.</p>
                 {contact && (
                   <p>

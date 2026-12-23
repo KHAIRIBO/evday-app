@@ -42,7 +42,7 @@ export function SettingsForm({ settings: s, version }: { settings: AppSettings; 
         <h2>Who can get in</h2>
         <Switch name="signupsOpen" on={s.signupsOpen} label="Sign-ups" hint="New people can create an account. When this is off, only the users you already have can sign in." />
         <Switch name="maintenanceOn" on={s.maintenanceOn} label="Maintenance mode" hint="Closes the app for everyone. They see the message below instead. Nothing is deleted." />
-        <Field name="maintenanceMessage" value={s.maintenanceMessage} label="Maintenance message" hint="Leave it empty for the standard text: “We’re working on khairibo and will be back soon.”" maxLength={300} />
+        <Field name="maintenanceMessage" value={s.maintenanceMessage} label="Maintenance message" hint="Leave it empty for the standard text: “We’re working on evday and will be back soon.”" maxLength={300} />
       </section>
 
       <section>

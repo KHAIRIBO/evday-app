@@ -8,7 +8,7 @@ export class OpenRouterProvider extends OpenAICompatibleProvider {
   constructor(apiKey: string, model: string) {
     super('OpenRouter', apiKey, 'https://openrouter.ai/api/v1', model, {
       'HTTP-Referer': 'https://khairibo.app',
-      'X-Title': 'khairibo',
+      'X-Title': 'evday by khairibo',
     });
   }
 }
