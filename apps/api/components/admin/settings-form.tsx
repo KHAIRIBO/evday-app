@@ -17,7 +17,9 @@ function Switch({ name, on, label, hint }: { name: string; on: boolean; label: s
   );
 }
 
-function Field({ name, value, label, hint, unit, ...input }: { name: string; value: string | number | null; label: string; hint: string; unit?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+type FieldProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value'> & { name: string; value: string | number | null; label: string; hint: string; unit?: string };
+
+function Field({ name, value, label, hint, unit, ...input }: FieldProps) {
   return (
     <label className="field">
       <span>{label}</span>
