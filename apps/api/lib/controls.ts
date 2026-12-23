@@ -21,7 +21,15 @@ export interface AppSettings {
   /** Questions per user in 24 hours; null means no limit. */
   aiDailyLimit: number | null;
   supportEmail: string | null;
+  /** Phones with an older version offer the APK from the website. */
+  updateOn: boolean;
+  /** They can't be used until it is installed. */
+  updateRequired: boolean;
+  updateNotes: string | null;
 }
+
+/** The APK in public/, as next.config.ts found it. */
+export const newestApk = process.env.APK_BUILD ? { version: process.env.APK_VERSION!, build: Number(process.env.APK_BUILD) } : null;
 
 const MB = 1024 ** 2;
 
@@ -38,6 +46,9 @@ const DEFAULTS: AppSettings = {
   totalStorage: 500 * MB,
   aiDailyLimit: null,
   supportEmail: null,
+  updateOn: true,
+  updateRequired: false,
+  updateNotes: null,
 };
 
 export const DEFAULT_MAINTENANCE_MESSAGE = 'We’re working on khairibo and will be back soon. Your files and notes are safe.';

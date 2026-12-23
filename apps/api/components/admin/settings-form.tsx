@@ -34,7 +34,7 @@ function Field({ name, value, label, hint, unit, ...input }: FieldProps) {
 
 const inMB = (bytes: number) => +(bytes / 1024 ** 2).toFixed(2);
 
-export function SettingsForm({ settings: s }: { settings: AppSettings }) {
+export function SettingsForm({ settings: s, version }: { settings: AppSettings; version: string | null }) {
   const { state, onSubmit, pending } = useSubmit(saveSettings, {});
   return (
     <form className="settings" onSubmit={onSubmit}>
@@ -49,6 +49,13 @@ export function SettingsForm({ settings: s }: { settings: AppSettings }) {
         <h2>Features</h2>
         <Switch name="assistantOn" on={s.assistantOn} label="AI assistant" hint="People can ask questions about their files. Turning it off also stops what the AI costs you." />
         <Switch name="scanOn" on={s.scanOn} label="Scan" hint="People can turn a photo of a paper into text. This uses the AI too." />
+      </section>
+
+      <section>
+        <h2>App update</h2>
+        <Switch name="updateOn" on={s.updateOn} label="Tell people to update" hint={version ? `The website has version ${version}. Anyone with an older one sees “New version ready” with a download button.` : 'The website has no app to download yet, so nobody sees anything.'} />
+        <Switch name="updateRequired" on={s.updateRequired} label="Update is required" hint="People with an older version can’t use the app until they update. Use this only when the old version no longer works." />
+        <Field name="updateNotes" value={s.updateNotes} label="What’s new" hint="Shown with the update, for example “New design and faster sign-in.” Leave it empty to show none." maxLength={300} />
       </section>
 
       <section>

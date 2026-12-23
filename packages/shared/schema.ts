@@ -216,6 +216,8 @@ export const AppState = z.object({
   signupsOpen: z.boolean(),
   assistantOn: z.boolean(),
   scanOn: z.boolean(),
+  /** The APK on the website, or null when the owner doesn't announce it. A phone with a lower build offers it. */
+  update: z.object({ version: z.string(), build: z.number().int(), required: z.boolean(), notes: z.string().nullable() }).nullable(),
 });
 export type AppStateT = z.infer<typeof AppState>;
 

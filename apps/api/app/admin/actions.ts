@@ -92,6 +92,7 @@ const Settings = z.object({
   maintenanceMessage: optional(300),
   announcement: optional(200),
   announcementUrl: optional(500).refine((url) => !url || /^https?:\/\/\S+$/i.test(url), 'The link has to start with http:// or https://.'),
+  updateNotes: optional(300),
   defaultStorageQuota: z.string().transform(toBytes),
   totalStorage: z.string().transform((value, ctx) => (value === '' ? null : toBytes(value, ctx))),
   aiDailyLimit: z
@@ -101,7 +102,7 @@ const Settings = z.object({
   supportEmail: optional(200).refine((email) => !email || z.string().email().safeParse(email).success, 'The contact email isn’t a valid address.'),
 });
 
-const SWITCHES = ['signupsOpen', 'assistantOn', 'scanOn', 'maintenanceOn'] as const;
+const SWITCHES = ['signupsOpen', 'assistantOn', 'scanOn', 'maintenanceOn', 'updateOn', 'updateRequired'] as const;
 
 export async function saveSettings(_: FormState, form: FormData): Promise<FormState> {
   const me = await requireAdmin();

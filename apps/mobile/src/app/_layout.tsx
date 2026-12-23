@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { UpdateHost } from '@/components/app-update';
 import { MaintenanceHost } from '@/components/maintenance';
 import { ActionSheetHost } from '@/components/ui/action-sheet';
 import { DialogHost } from '@/components/ui/dialog';
@@ -57,6 +58,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
         </Stack>
         <ActionSheetHost />
+        <UpdateHost />
         <MaintenanceHost />
         <DialogHost />
       </ThemeProvider>

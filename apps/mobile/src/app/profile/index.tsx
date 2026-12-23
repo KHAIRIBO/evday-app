@@ -8,12 +8,14 @@ import { analyticsApi } from '@/api/analytics';
 import { authApi } from '@/api/auth';
 import { ApiError } from '@/api/client';
 import { profileApi } from '@/api/profile';
-import { IconArrowLeft, IconCheck, IconDatabase, IconLock, IconLogOut, IconPencil, IconX } from '@/components/icon';
+import { downloadUpdate, useAppUpdate } from '@/components/app-update';
+import { IconArrowLeft, IconCheck, IconDatabase, IconLock, IconLogOut, IconPencil, IconUpload, IconX } from '@/components/icon';
 import { GhostButton } from '@/components/ui/buttons';
 import { showDialog } from '@/components/ui/dialog';
 import { IconButton } from '@/components/ui/icon-button';
 import { ListItem } from '@/components/ui/list-item';
 import { Panel } from '@/components/ui/panel';
+import { APP_VERSION } from '@/lib/app-version';
 import { formatBytes } from '@/lib/format';
 import { getServerUrl } from '@/lib/server';
 import { useSession } from '@/stores/session';
@@ -30,6 +32,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const qc = useQueryClient();
   const sessionUser = useSession((s) => s.user);
+  const update = useAppUpdate();
   const [editing, setEditing] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [signingOut, setSigningOut] = useState(false);
@@ -181,11 +184,20 @@ export default function ProfileScreen() {
               meta={getServerUrl().replace(/^https?:\/\//, '')}
               onPress={() => router.push('/server')}
             />
+            {update ? (
+              <ListItem
+                icon={<IconUpload size={17} color={Colors.lime} />}
+                name={`Update to ${update.version}`}
+                meta={`You have version ${APP_VERSION}`}
+                onPress={() => downloadUpdate(update.build)}
+              />
+            ) : null}
           </View>
 
           <GhostButton label={signingOut ? 'Signing out…' : 'Sign out'} onPress={handleSignOut} disabled={signingOut} style={styles.signOut}>
             <IconLogOut size={16} color="rgba(255,255,255,0.75)" />
           </GhostButton>
+          {update ? null : <Text style={styles.version}>Version {APP_VERSION}</Text>}
         </ScrollView>
       )}
     </SafeAreaView>
@@ -325,5 +337,11 @@ const styles = StyleSheet.create({
   },
   signOut: {
     marginTop: 6,
+  },
+  version: {
+    fontFamily: Fonts.medium,
+    fontSize: 12.5,
+    color: Colors.textFaint,
+    textAlign: 'center',
   },
 });

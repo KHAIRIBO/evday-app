@@ -9,4 +9,5 @@ export const useControls = create<AppStateT>(() => ({
   signupsOpen: true,
   assistantOn: true,
   scanOn: true,
+  update: null,
 }));

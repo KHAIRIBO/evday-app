@@ -210,7 +210,7 @@ Scan the QR code with Expo Go (Android) or the Camera app (iOS), or press `a` / 
 
 The first page of the server: what the app does, the download button, how to install it and what happens to people's files. On a computer it also shows a QR code that opens the page on a phone.
 
-The button offers `apps/api/public/khairibo.apk`. To publish a new version of the app, replace that file and restart (or rebuild) the server. Without the file, the page says that there is no download yet.
+The button offers `apps/api/public/khairibo.apk`. To publish a new version of the app, raise `version` and `android.versionCode` in `apps/mobile/app.json`, build the APK, replace that file, write the same two numbers in `apps/api/public/khairibo.json` and restart (or rebuild) the server. Phones with a lower `build` then show “New version ready” with a download button; under App control you can switch that off, make the update required and write what’s new. Without the file, the page says that there is no download yet.
 
 ## Admin dashboard
 
@@ -220,7 +220,7 @@ Open `/admin` and sign in with an address from `ADMIN_EMAILS` and the code sent 
 |---|---|
 | Overview | See users, storage and questions to the assistant, with the last 30 days |
 | Users | Search, change someone's storage limit, sign them out everywhere, block them, delete the account |
-| App control | Close sign-ups, turn on maintenance mode, switch the assistant and Scan on or off, show an announcement in the app, set limits and the contact address |
+| App control | Close sign-ups, turn on maintenance mode, switch the assistant and Scan on or off, tell people to update, show an announcement in the app, set limits and the contact address |
 | Database | See the tables and how much room they take |
 | History | See every change made in the dashboard |
 

@@ -4,7 +4,7 @@ import { DatabaseProblem } from '@/components/admin/problem';
 import { SettingsForm } from '@/components/admin/settings-form';
 import { load } from '@/lib/admin/data';
 import { requireAdmin } from '@/lib/admin/session';
-import { readSettings } from '@/lib/controls';
+import { newestApk, readSettings } from '@/lib/controls';
 
 export const metadata: Metadata = { title: 'App control' };
 
@@ -15,7 +15,7 @@ export default async function AppControlPage() {
     <>
       <h1>App control</h1>
       <p className="under">What you save here changes the app on every phone. No new version is needed.</p>
-      {problem ? <DatabaseProblem problem={problem} /> : <SettingsForm settings={settings} />}
+      {problem ? <DatabaseProblem problem={problem} /> : <SettingsForm settings={settings} version={newestApk?.version ?? null} />}
     </>
   );
 }

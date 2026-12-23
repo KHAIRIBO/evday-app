@@ -20,6 +20,9 @@ const SETTING: Record<string, string> = {
   totalStorage: 'Storage for everyone together',
   aiDailyLimit: 'AI questions in 24 hours',
   supportEmail: 'Contact email',
+  updateOn: 'App update message',
+  updateRequired: 'Update required',
+  updateNotes: 'What’s new',
 };
 
 const NUMBERS = ['totalStorage', 'aiDailyLimit'];
