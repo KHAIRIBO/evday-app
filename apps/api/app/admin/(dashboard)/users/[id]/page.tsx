@@ -27,24 +27,23 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
 
   const { data, problem } = await load(async () => {
     const user = await getUser(id);
-    return user && { user, activity: await getUserActivity(user) };
+    return user && { user, activity: await getUserActivity(user.id) };
   });
   if (problem) return <DatabaseProblem problem={problem} />;
   if (!data) notFound();
 
   const { user, activity } = data;
-  const name = user.email ?? 'this user';
   return (
     <>
       <Link href="/admin/users" className="back">
         All users
       </Link>
       <h1>
-        {user.display_name || user.email || 'No email'} {user.blocked_at && <span className="tag">Blocked</span>}
+        {user.displayName || user.email} {user.blockedAt && <span className="tag">Blocked</span>}
       </h1>
       <p className="under">
-        {user.display_name && <>{user.email}. </>}
-        Joined {ago(user.created_at)}. {user.last_seen_at ? `Last seen ${ago(user.last_seen_at)}.` : 'Not seen yet.'}
+        {user.displayName && <>{user.email}. </>}
+        Joined {ago(user.createdAt)}. {user.lastSeenAt ? `Last seen ${ago(user.lastSeenAt)}.` : 'Not seen yet.'}
       </p>
 
       <dl className="figures">
@@ -69,25 +68,25 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
       <div className="split">
         <section className="panel">
           <h2>Storage</h2>
-          <StorageMeter used={user.storage_used} limit={user.storage_quota} />
-          <StorageForm id={user.id} limit={user.storage_quota} />
+          <StorageMeter used={user.storageUsed} limit={user.storageQuota} />
+          <StorageForm id={user.id} limit={user.storageQuota} />
         </section>
 
         <section className="panel">
           <h2>Access</h2>
           <div className="act">
             <p>Signs this person out on every phone. They can sign in again with a new code.</p>
-            <ActionButton id={user.id} action={signOutUser} label="Sign out everywhere" title={`Sign out ${name}?`} text="Every phone they use goes back to the sign-in screen. Their files and notes stay." />
+            <ActionButton id={user.id} action={signOutUser} label="Sign out everywhere" title={`Sign out ${user.email}?`} text="Every phone they use goes back to the sign-in screen. Their files and notes stay." />
           </div>
-          {user.blocked_at ? (
+          {user.blockedAt ? (
             <div className="act">
-              <p>Blocked {ago(user.blocked_at)}. Their files and notes are still here.</p>
-              <ActionButton key="unblock" id={user.id} action={unblockUser} label="Unblock" title={`Unblock ${name}?`} text="They can sign in and use the app again, with everything they had." />
+              <p>Blocked {ago(user.blockedAt)}. Their files and notes are still here.</p>
+              <ActionButton key="unblock" id={user.id} action={unblockUser} label="Unblock" title={`Unblock ${user.email}?`} text="They can sign in and use the app again, with everything they had." />
             </div>
           ) : (
             <div className="act">
               <p>Signs them out and stops them from signing in. Their files and notes stay, and you can undo it.</p>
-              <ActionButton key="block" id={user.id} action={blockUser} label="Block" danger title={`Block ${name}?`} text="They are signed out now and can’t sign in until you unblock them. The app tells them the account is blocked." />
+              <ActionButton key="block" id={user.id} action={blockUser} label="Block" danger title={`Block ${user.email}?`} text="They are signed out now and can’t sign in until you unblock them. The app tells them the account is blocked." />
             </div>
           )}
           <div className="act">
@@ -97,9 +96,9 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
               action={deleteUser}
               label="Delete account"
               danger
-              title={`Delete ${name}?`}
+              title={`Delete ${user.email}?`}
               text={`This removes ${plural(user.files, 'file')}, ${plural(user.notes, 'note')} and every chat for good. Nobody can bring them back.`}
-              typed={user.email ?? user.id}
+              typed={user.email}
             />
           </div>
         </section>
@@ -112,7 +111,7 @@ export default async function UserPage({ params }: { params: Promise<{ id: strin
             {activity.actions.map((a) => (
               <li key={a.id}>
                 <b>{ACTION_LABEL[a.action] ?? a.action}</b>
-                <LocalTime iso={a.created_at} />
+                <LocalTime iso={a.createdAt.toISOString()} />
               </li>
             ))}
           </ul>

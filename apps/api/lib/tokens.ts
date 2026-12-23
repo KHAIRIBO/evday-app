@@ -1,10 +1,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 
-// Node-runtime-only token helpers, split out of lib/auth.ts so that file
-// (requireUser, used by the edge-runtime streaming route) stays free of
-// node:crypto — the Edge Runtime can't load it. Only the non-streaming
-// auth routes (register/login/verify-email/refresh/logout, all plain
-// Node.js runtime) import from here.
+// The random values used as credentials: refresh tokens and emailed codes. Only
+// their hashes are stored.
 
 export function generateRefreshToken(): { token: string; hash: string } {
   const token = randomBytes(32).toString('base64url');

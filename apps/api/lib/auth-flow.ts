@@ -1,16 +1,14 @@
 import { REFRESH_TOKEN_TTL_SECONDS, signAccessToken } from './auth';
 import { getSettings } from './controls';
+import { type CodePurpose, sql, type User } from './db';
 import { sendVerificationCode } from './email';
 import { ApiError } from './errors';
-import { admin } from './supabase-admin';
 import { generateEmailCode, generateRefreshToken, hashToken } from './tokens';
 
 const CODE_TTL_MINUTES = 10;
+const MAX_ATTEMPTS = 5;
 const RESEND_COOLDOWN_SECONDS = 60;
 const MAX_CODES_PER_HOUR = 5;
-
-/** 'admin' codes open the dashboard and nothing else; the other two only work in the app. */
-export type CodePurpose = 'register' | 'login' | 'admin';
 
 /** The same answer for every address, so it doesn't tell which ones have an account. */
 export async function assertSignupsOpen() {
@@ -27,62 +25,37 @@ export async function assertSignupsOpen() {
  * response either way so the endpoint doesn't leak which emails have
  * accounts.
  *
- * Cooldown and hourly cap are enforced here, server-side, against actual
- * rows in email_verifications — not just the mobile UI's 60s countdown,
- * which is a courtesy display, not a security boundary. Anyone can call
- * this endpoint directly.
+ * Cooldown and hourly cap are enforced here, server-side, against the codes
+ * actually sent — not just the mobile UI's 60s countdown, which is a courtesy
+ * display, not a security boundary. Anyone can call this endpoint directly.
  */
 export async function requestVerificationCode(email: string, purpose: CodePurpose) {
   if (purpose === 'login') {
-    const { data: profile, error } = await admin.from('profiles').select('id').eq('email', email).maybeSingle();
-    if (error) throw new ApiError(500, 'DB_ERROR', error.message);
-    if (!profile) return;
+    const [account] = await sql`select 1 from users where email = ${email}`;
+    if (!account) return;
   }
 
-  const oneHourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
-  const { data: recent, error: recentErr } = await admin
-    .from('email_verifications')
-    .select('created_at')
-    .eq('email', email)
-    .gt('created_at', oneHourAgo)
-    .order('created_at', { ascending: false });
-  if (recentErr) throw new ApiError(500, 'DB_ERROR', recentErr.message);
-
-  if (recent.length > 0) {
-    const secondsSinceLast = (Date.now() - new Date(recent[0].created_at).getTime()) / 1000;
-    if (secondsSinceLast < RESEND_COOLDOWN_SECONDS) {
-      throw new ApiError(
-        429,
-        'RESEND_COOLDOWN',
-        `Please wait ${Math.ceil(RESEND_COOLDOWN_SECONDS - secondsSinceLast)}s before requesting another code`,
-      );
-    }
+  const recent = await sql<{ secondsAgo: number }>`
+    select extract(epoch from now() - created_at)::float8 as seconds_ago from codes
+    where email = ${email} and created_at > now() - interval '1 hour'
+    order by created_at desc`;
+  if (recent.length && recent[0].secondsAgo < RESEND_COOLDOWN_SECONDS) {
+    throw new ApiError(
+      429,
+      'RESEND_COOLDOWN',
+      `Please wait ${Math.ceil(RESEND_COOLDOWN_SECONDS - recent[0].secondsAgo)}s before requesting another code`,
+    );
   }
   if (recent.length >= MAX_CODES_PER_HOUR) {
     throw new ApiError(429, 'RATE_LIMITED', 'Too many verification codes requested — try again in an hour');
   }
 
   const { code, hash } = generateEmailCode();
-  const expiresAt = new Date(Date.now() + CODE_TTL_MINUTES * 60_000).toISOString();
-
-  const { error } = await admin.from('email_verifications').insert({
-    email,
-    purpose,
-    code_hash: hash,
-    expires_at: expiresAt,
-  });
-  if (error) throw new ApiError(500, 'DB_ERROR', error.message);
-
+  await sql`delete from codes where created_at < now() - interval '1 day'`; // no longer of any use
+  await sql`
+    insert into codes (email, purpose, code_hash, expires_at)
+    values (${email}, ${purpose}, ${hash}, now() + ${`${CODE_TTL_MINUTES} minutes`}::interval)`;
   await sendVerificationCode(email, code);
-}
-
-interface EmailVerificationRow {
-  id: string;
-  purpose: CodePurpose;
-  code_hash: string;
-  attempts: number;
-  max_attempts: number;
-  expires_at: string;
 }
 
 /**
@@ -91,56 +64,74 @@ interface EmailVerificationRow {
  * message for each.
  */
 export async function consumeVerificationCode(email: string, code: string, purposes: CodePurpose[]): Promise<{ purpose: CodePurpose }> {
-  const { data: row, error } = await admin
-    .from('email_verifications')
-    .select('id, purpose, code_hash, attempts, max_attempts, expires_at')
-    .eq('email', email)
-    .in('purpose', purposes)
-    .is('consumed_at', null)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle<EmailVerificationRow>();
-
-  if (error) throw new ApiError(500, 'DB_ERROR', error.message);
-  if (!row) throw new ApiError(400, 'CODE_INVALID', 'No verification code found for this email — request a new one');
-
-  if (new Date(row.expires_at) < new Date()) {
-    throw new ApiError(400, 'CODE_EXPIRED', 'This code has expired. Request a new code.');
-  }
-  if (row.attempts >= row.max_attempts) {
-    throw new ApiError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts — request a new code');
-  }
+  const [sent] = await sql<{ id: string; purpose: CodePurpose; codeHash: string; attempts: number; expired: boolean }>`
+    select id, purpose, code_hash, attempts, expires_at < now() as expired from codes
+    where email = ${email} and purpose = any(${purposes}::text[]) and consumed_at is null
+    order by created_at desc limit 1`;
+  if (!sent) throw new ApiError(400, 'CODE_INVALID', 'No verification code found for this email — request a new one');
+  if (sent.expired) throw new ApiError(400, 'CODE_EXPIRED', 'This code has expired. Request a new code.');
+  if (sent.attempts >= MAX_ATTEMPTS) throw new ApiError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts — request a new code');
 
   // The guess is counted before it is checked, and only if nobody else counted one
   // in between. Otherwise many guesses sent at once would all pass the limit above.
-  const { data: counted, error: countErr } = await admin
-    .from('email_verifications')
-    .update({ attempts: row.attempts + 1 })
-    .eq('id', row.id)
-    .eq('attempts', row.attempts)
-    .is('consumed_at', null)
-    .select('id')
-    .maybeSingle();
-  if (countErr) throw new ApiError(500, 'DB_ERROR', countErr.message);
+  const [counted] = await sql`
+    update codes set attempts = attempts + 1
+    where id = ${sent.id} and attempts = ${sent.attempts} and consumed_at is null returning 1`;
   if (!counted) throw new ApiError(429, 'TOO_MANY_ATTEMPTS', 'Another attempt is being checked. Try again.');
 
-  if (hashToken(code) !== row.code_hash) throw new ApiError(400, 'CODE_INVALID', 'Invalid verification code');
+  if (hashToken(code) !== sent.codeHash) throw new ApiError(400, 'CODE_INVALID', 'Invalid verification code');
 
-  await admin.from('email_verifications').update({ consumed_at: new Date().toISOString() }).eq('id', row.id);
-  return { purpose: row.purpose };
+  await sql`update codes set consumed_at = now() where id = ${sent.id}`;
+  return { purpose: sent.purpose };
 }
+
+const FIRST_FOLDERS = ['Documents', 'Photos', 'Important', 'Archive'];
+
+/** Creates the account with its first folders, or returns the one another request created a moment earlier. */
+export async function createUser(email: string): Promise<User> {
+  const { defaultStorageQuota } = await getSettings();
+  const [created] = await sql<User>`
+    with account as (
+      insert into users (email, storage_quota) values (${email}, ${defaultStorageQuota})
+      on conflict (email) do nothing returning *
+    ), first_folders as (
+      insert into folders (user_id, name) select id, unnest(${FIRST_FOLDERS}::text[]) from account
+    )
+    select * from account`;
+  if (created) return created;
+  const [existing] = await sql<User>`select * from users where email = ${email}`;
+  return existing;
+}
+
+const SESSION_LENGTH = `${REFRESH_TOKEN_TTL_SECONDS} seconds`;
 
 export async function issueSession(userId: string) {
   const { token: accessToken, expiresIn } = await signAccessToken(userId);
   const { token: refreshToken, hash } = generateRefreshToken();
-  const expiresAt = new Date(Date.now() + REFRESH_TOKEN_TTL_SECONDS * 1000).toISOString();
-
-  const { error } = await admin.from('auth_sessions').insert({
-    user_id: userId,
-    refresh_token_hash: hash,
-    expires_at: expiresAt,
-  });
-  if (error) throw new ApiError(500, 'DB_ERROR', error.message);
-
+  await sql`insert into sessions (user_id, token_hash, expires_at) values (${userId}, ${hash}, now() + ${SESSION_LENGTH}::interval)`;
   return { accessToken, refreshToken, expiresIn };
+}
+
+/**
+ * Ends a session and starts the next one. It's a single statement, so it does
+ * both or neither: a phone can't end up with only a token that is refused.
+ */
+export async function renewSession(id: string, userId: string) {
+  const { token: accessToken, expiresIn } = await signAccessToken(userId);
+  const { token: refreshToken, hash } = generateRefreshToken();
+  const [renewed] = await sql`
+    with old as (
+      update sessions set revoked_at = now() where id = ${id} and revoked_at is null returning user_id
+    ), outdated as (
+      delete from sessions where user_id = ${userId} and expires_at < now()
+    )
+    insert into sessions (user_id, token_hash, expires_at)
+    select user_id, ${hash}, now() + ${SESSION_LENGTH}::interval from old returning 1`;
+  if (!renewed) throw new ApiError(401, 'UNAUTHORIZED', 'This session was just renewed or ended');
+  return { accessToken, refreshToken, expiresIn };
+}
+
+/** "Last seen" in the dashboard. A failure is ignored: it must never stop someone from signing in. */
+export async function markSeen(userId: string) {
+  await sql`update users set last_seen_at = now() where id = ${userId}`.catch(() => {});
 }

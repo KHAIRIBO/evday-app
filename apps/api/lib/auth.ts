@@ -1,24 +1,19 @@
 import { jwtVerify, SignJWT } from 'jose';
 import type { NextRequest } from 'next/server';
 
-import { assertAppOpen, getControls } from './controls';
+import { assertAppOpen } from './controls';
+import { sql, type User } from './db';
 import { ApiError } from './errors';
-
-// Edge-safe on purpose (no node:crypto) — requireUser is used
-// by the assistant streaming route, which runs on the Edge Runtime per
-// architecture.md. Token hashing (node:crypto) lives in lib/tokens.ts.
-
-export interface AuthedUser {
-  id: string; // auth.users.id — matches profiles.user_id and every user_id FK
-}
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 min
 export const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+const FILE_LINK_TTL_SECONDS = 60 * 60; // 1 hour
 
-function secretKey() {
+/** Each kind of token has its own key, so one can never pass for another. */
+function secretKey(kind = '') {
   const secret = process.env.JWT_SECRET;
   if (!secret) throw new Error('JWT_SECRET is not set');
-  return new TextEncoder().encode(secret);
+  return new TextEncoder().encode(kind + secret);
 }
 
 export async function signAccessToken(userId: string): Promise<{ token: string; expiresIn: number }> {
@@ -31,7 +26,7 @@ export async function signAccessToken(userId: string): Promise<{ token: string; 
   return { token, expiresIn: ACCESS_TOKEN_TTL_SECONDS };
 }
 
-async function verifyAccessToken(token: string): Promise<AuthedUser & { issuedAt: number }> {
+async function verifyAccessToken(token: string): Promise<{ id: string; issuedAt: number }> {
   try {
     const { payload } = await jwtVerify(token, secretKey());
     if (!payload.sub || !payload.iat) throw new Error('missing sub or iat');
@@ -42,22 +37,41 @@ async function verifyAccessToken(token: string): Promise<AuthedUser & { issuedAt
 }
 
 /**
- * Verifies the bearer JWT and returns the authed user. Every route handler
- * must call this instead of trusting a user id from the request body —
- * user.id here comes only from a token this server itself signed.
+ * Verifies the bearer JWT and returns the account it belongs to. Every route
+ * handler must call this instead of trusting a user id from the request body —
+ * the id here comes only from a token this server itself signed.
  *
  * It also applies what the owner decided in the dashboard: maintenance mode,
- * and signing out (or blocking) this user. The phone answers a 401 by asking
- * for a new token, and /api/auth/refresh then says why there isn't one.
+ * and signing out, blocking or deleting this user. The phone answers a 401 by
+ * asking for a new token, and /api/auth/refresh then says why there isn't one.
  */
-export async function requireUser(req: NextRequest): Promise<AuthedUser> {
+export async function requireUser(req: NextRequest): Promise<User> {
   const header = req.headers.get('authorization');
   const token = header?.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) throw new ApiError(401, 'UNAUTHORIZED', 'Missing bearer token');
   const { id, issuedAt } = await verifyAccessToken(token);
 
   await assertAppOpen();
-  const signedOutAt = (await getControls()).signedOut.get(id);
-  if (signedOutAt && issuedAt < signedOutAt) throw new ApiError(401, 'UNAUTHORIZED', 'Signed out');
-  return { id };
+  const [user] = await sql<User>`select * from users where id = ${id}`;
+  if (!user || user.blockedAt || (user.signedOutAt && issuedAt < user.signedOutAt.getTime())) {
+    throw new ApiError(401, 'UNAUTHORIZED', 'Signed out');
+  }
+  return user;
+}
+
+/** For a link to one file, which a video player or an image can open without the access token. */
+export async function signFileLink(fileId: string): Promise<string> {
+  return new SignJWT({})
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(fileId)
+    .setExpirationTime(`${FILE_LINK_TTL_SECONDS}s`)
+    .sign(secretKey('file:'));
+}
+
+export async function verifyFileLink(fileId: string, token: string | null) {
+  try {
+    await jwtVerify(token ?? '', secretKey('file:'), { subject: fileId });
+  } catch {
+    throw new ApiError(403, 'LINK_EXPIRED', 'This link has expired. Open the file in the app again.');
+  }
 }

@@ -93,8 +93,8 @@ export default async function OverviewPage() {
               {newest.users.map((u) => (
                 <li key={u.id}>
                   <Link href={`/admin/users/${u.id}`}>
-                    <b>{u.email ?? 'No email'}</b>
-                    <span>{ago(u.created_at)}</span>
+                    <b>{u.email}</b>
+                    <span>{ago(u.createdAt)}</span>
                   </Link>
                 </li>
               ))}
@@ -110,8 +110,8 @@ export default async function OverviewPage() {
               {full.users.map((u) => (
                 <li key={u.id}>
                   <Link href={`/admin/users/${u.id}`}>
-                    <b>{u.email ?? 'No email'}</b>
-                    <StorageMeter used={u.storage_used} limit={u.storage_quota} />
+                    <b>{u.email}</b>
+                    <StorageMeter used={u.storageUsed} limit={u.storageQuota} />
                   </Link>
                 </li>
               ))}

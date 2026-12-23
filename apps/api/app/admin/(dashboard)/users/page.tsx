@@ -82,15 +82,15 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
               <li key={u.id}>
                 <Link href={`/admin/users/${u.id}`}>
                   <span className="who">
-                    <b>{u.display_name || u.email || 'No email'}</b>
-                    {u.display_name && <span>{u.email}</span>}
+                    <b>{u.displayName || u.email}</b>
+                    {u.displayName && <span>{u.email}</span>}
                   </span>
-                  {u.blocked_at && <span className="tag">Blocked</span>}
+                  {u.blockedAt && <span className="tag">Blocked</span>}
                   <span className="when">
-                    <span>Joined {ago(u.created_at)}</span>
-                    <span>{u.last_seen_at ? `Seen ${ago(u.last_seen_at)}` : 'Not seen yet'}</span>
+                    <span>Joined {ago(u.createdAt)}</span>
+                    <span>{u.lastSeenAt ? `Seen ${ago(u.lastSeenAt)}` : 'Not seen yet'}</span>
                   </span>
-                  <StorageMeter used={u.storage_used} limit={u.storage_quota} />
+                  <StorageMeter used={u.storageUsed} limit={u.storageQuota} />
                 </Link>
               </li>
             ))}

@@ -2,36 +2,20 @@ import { NoteRecord, UpdateNoteInput } from '@workspace/shared/schema';
 import { NextRequest, NextResponse } from 'next/server';
 
 import { requireUser } from '@/lib/auth';
+import { sql } from '@/lib/db';
 import { ApiError, errorResponse, validationError } from '@/lib/errors';
-import { getProfileId } from '@/lib/profile';
-import { admin } from '@/lib/supabase-admin';
-
-function toRecord(row: Record<string, unknown>) {
-  return NoteRecord.parse({
-    id: row.id,
-    title: row.title,
-    content: row.content,
-    folderId: row.folder_id,
-    isPinned: row.is_pinned,
-    isArchived: row.is_archived,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  });
-}
+import { assertOwnsFolder } from '@/lib/folders';
+import { toRecord } from '@/lib/records';
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(req: NextRequest, { params }: Params) {
   try {
     const user = await requireUser(req);
-    const profileId = await getProfileId(user.id);
     const { id } = await params;
-
-    const { data, error } = await admin.from('notes').select('*').eq('id', id).eq('user_id', profileId).maybeSingle();
-    if (error) throw error;
-    if (!data) throw new ApiError(404, 'NOT_FOUND', 'Note not found');
-
-    return NextResponse.json({ data: toRecord(data) });
+    const [note] = await sql`select * from notes where id = ${id} and user_id = ${user.id}`;
+    if (!note) throw new ApiError(404, 'NOT_FOUND', 'Note not found');
+    return NextResponse.json({ data: toRecord(NoteRecord, note) });
   } catch (error) {
     return errorResponse(error);
   }
@@ -40,29 +24,24 @@ export async function GET(req: NextRequest, { params }: Params) {
 export async function PATCH(req: NextRequest, { params }: Params) {
   try {
     const user = await requireUser(req);
-    const profileId = await getProfileId(user.id);
     const { id } = await params;
     const parsed = UpdateNoteInput.safeParse(await req.json());
     if (!parsed.success) return validationError(parsed.error);
+    const { title = null, content, folderId, isPinned = null, isArchived = null } = parsed.data;
+    await assertOwnsFolder(user.id, folderId);
 
-    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    if (parsed.data.title !== undefined) patch.title = parsed.data.title;
-    if (parsed.data.content !== undefined) patch.content = parsed.data.content;
-    if (parsed.data.folderId !== undefined) patch.folder_id = parsed.data.folderId;
-    if (parsed.data.isPinned !== undefined) patch.is_pinned = parsed.data.isPinned;
-    if (parsed.data.isArchived !== undefined) patch.is_archived = parsed.data.isArchived;
-
-    const { data, error } = await admin
-      .from('notes')
-      .update(patch)
-      .eq('id', id)
-      .eq('user_id', profileId)
-      .select()
-      .maybeSingle();
-    if (error) throw error;
-    if (!data) throw new ApiError(404, 'NOT_FOUND', 'Note not found');
-
-    return NextResponse.json({ data: toRecord(data) });
+    const [note] = await sql`
+      update notes set
+        title = coalesce(${title}, title),
+        content = case when ${content !== undefined}::boolean then ${content ?? null}::text else content end,
+        folder_id = case when ${folderId !== undefined}::boolean then ${folderId ?? null}::uuid else folder_id end,
+        is_pinned = coalesce(${isPinned}, is_pinned),
+        is_archived = coalesce(${isArchived}, is_archived),
+        updated_at = now()
+      where id = ${id} and user_id = ${user.id}
+      returning *`;
+    if (!note) throw new ApiError(404, 'NOT_FOUND', 'Note not found');
+    return NextResponse.json({ data: toRecord(NoteRecord, note) });
   } catch (error) {
     return errorResponse(error);
   }
@@ -71,13 +50,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 export async function DELETE(req: NextRequest, { params }: Params) {
   try {
     const user = await requireUser(req);
-    const profileId = await getProfileId(user.id);
     const { id } = await params;
-
-    const { error, count } = await admin.from('notes').delete({ count: 'exact' }).eq('id', id).eq('user_id', profileId);
-    if (error) throw error;
-    if (!count) throw new ApiError(404, 'NOT_FOUND', 'Note not found');
-
+    const [deleted] = await sql`delete from notes where id = ${id} and user_id = ${user.id} returning id`;
+    if (!deleted) throw new ApiError(404, 'NOT_FOUND', 'Note not found');
     return new NextResponse(null, { status: 204 });
   } catch (error) {
     return errorResponse(error);

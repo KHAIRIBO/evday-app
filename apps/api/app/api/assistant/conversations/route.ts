@@ -2,33 +2,15 @@ import { ConversationRecord, CreateConversationInput } from '@workspace/shared/s
 import { NextRequest, NextResponse } from 'next/server';
 
 import { requireUser } from '@/lib/auth';
+import { sql } from '@/lib/db';
 import { errorResponse, validationError } from '@/lib/errors';
-import { getProfileId } from '@/lib/profile';
-import { admin } from '@/lib/supabase-admin';
-
-function toRecord(row: Record<string, unknown>) {
-  return ConversationRecord.parse({
-    id: row.id,
-    title: row.title,
-    model: row.model,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  });
-}
+import { toRecord } from '@/lib/records';
 
 export async function GET(req: NextRequest) {
   try {
     const user = await requireUser(req);
-    const profileId = await getProfileId(user.id);
-
-    const { data, error } = await admin
-      .from('ai_conversations')
-      .select('*')
-      .eq('user_id', profileId)
-      .order('updated_at', { ascending: false });
-    if (error) throw error;
-
-    return NextResponse.json({ data: data.map(toRecord) });
+    const rows = await sql`select * from conversations where user_id = ${user.id} order by updated_at desc`;
+    return NextResponse.json({ data: rows.map((row) => toRecord(ConversationRecord, row)) });
   } catch (error) {
     return errorResponse(error);
   }
@@ -37,18 +19,13 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser(req);
-    const profileId = await getProfileId(user.id);
     const parsed = CreateConversationInput.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return validationError(parsed.error);
 
-    const { data, error } = await admin
-      .from('ai_conversations')
-      .insert({ user_id: profileId, title: parsed.data.title ?? null, model: 'claude-sonnet-5' })
-      .select()
-      .single();
-    if (error) throw error;
-
-    return NextResponse.json({ data: toRecord(data) }, { status: 201 });
+    const [conversation] = await sql`
+      insert into conversations (user_id, title, model)
+      values (${user.id}, ${parsed.data.title ?? null}, 'claude-sonnet-5') returning *`;
+    return NextResponse.json({ data: toRecord(ConversationRecord, conversation) }, { status: 201 });
   } catch (error) {
     return errorResponse(error);
   }

@@ -3,108 +3,67 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { logActivity } from '@/lib/activity';
 import { requireUser } from '@/lib/auth';
+import { sql, type StoredFile } from '@/lib/db';
 import { ApiError, errorResponse, validationError } from '@/lib/errors';
-import { getProfileId } from '@/lib/profile';
-import { admin } from '@/lib/supabase-admin';
+import { assertOwnsFolder } from '@/lib/folders';
+import { cursorOf, DOCUMENT_TYPES, pageSize, readCursor, toRecord } from '@/lib/records';
 
-function toRecord(row: Record<string, unknown>) {
-  return FileRecord.parse({
-    id: row.id,
-    name: row.name,
-    mimeType: row.mime_type,
-    size: row.size,
-    folderId: row.folder_id,
-    storagePath: row.storage_path,
-    thumbnailUrl: row.thumbnail_url,
-    isFavorite: row.is_favorite,
-    isDeleted: row.is_deleted,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  });
-}
-
+/** Turns a finished upload into a file. Doing it twice gives the same file, in case the first answer got lost. */
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser(req);
-    const profileId = await getProfileId(user.id);
     const parsed = CreateFileInput.safeParse(await req.json());
     if (!parsed.success) return validationError(parsed.error);
-    // Otherwise naming someone else's path here would hand out a download link to their file.
-    if (!parsed.data.storagePath.startsWith(`user/${user.id}/files/`)) {
-      throw new ApiError(403, 'FORBIDDEN', 'That file doesn’t belong to this account');
+    const { uploadId, folderId = null } = parsed.data;
+    await assertOwnsFolder(user.id, folderId);
+
+    const [file] = await sql<StoredFile>`
+      update files set ready = true, folder_id = ${folderId}, created_at = now(), updated_at = now()
+      where id = ${uploadId} and user_id = ${user.id} and not ready
+        and size = (select coalesce(sum(octet_length(data)), 0) from file_parts where file_id = ${uploadId})
+      returning *`;
+    if (file) {
+      await logActivity(user.id, 'file_upload', 'file', file.id, { name: file.name, size: file.size });
+      return NextResponse.json({ data: toRecord(FileRecord, file) }, { status: 201 });
     }
 
-    const { data, error } = await admin
-      .from('files')
-      .insert({
-        user_id: profileId,
-        name: parsed.data.name,
-        mime_type: parsed.data.mimeType,
-        size: parsed.data.size,
-        folder_id: parsed.data.folderId ?? null,
-        storage_path: parsed.data.storagePath,
-      })
-      .select()
-      .single();
-    if (error) throw error;
-
-    await logActivity(profileId, 'file_upload', 'file', data.id, { name: data.name, size: data.size });
-    return NextResponse.json({ data: toRecord(data) }, { status: 201 });
+    const [existing] = await sql<StoredFile & { ready: boolean }>`select * from files where id = ${uploadId} and user_id = ${user.id}`;
+    if (!existing) throw new ApiError(404, 'NOT_FOUND', 'This upload took too long and was cancelled. Add the file again.');
+    if (!existing.ready) throw new ApiError(409, 'UPLOAD_INCOMPLETE', 'Part of the file didn’t arrive. Add the file again.');
+    return NextResponse.json({ data: toRecord(FileRecord, existing) });
   } catch (error) {
     return errorResponse(error);
   }
 }
 
-// Category filter for the Files screen's chips (All/Images/Docs/Scans).
-// "scan" has no dedicated column — it's a real proxy signal instead: a
-// file with an ocr_results row came from the scan+OCR pipeline (once that
-// exists; today it just means the filter correctly returns nothing).
-const DOCUMENT_MIME_OR = 'mime_type.eq.application/pdf,mime_type.like.application/vnd.%,mime_type.eq.text/plain,mime_type.eq.application/msword';
+/** The Files screen's chips. "scan" is a file whose text was read by Scan or the assistant. */
+const TYPE_PATTERNS: Record<string, string> = { image: '^image/', video: '^video/', document: DOCUMENT_TYPES };
 
 export async function GET(req: NextRequest) {
   try {
     const user = await requireUser(req);
-    const profileId = await getProfileId(user.id);
-    const cursor = req.nextUrl.searchParams.get('cursor');
-    const limit = Number(req.nextUrl.searchParams.get('limit') ?? 30);
-    const folderId = req.nextUrl.searchParams.get('folderId');
-    const favoritesOnly = req.nextUrl.searchParams.get('favorite') === 'true';
-    const type = req.nextUrl.searchParams.get('type'); // image | document | video | scan
-    const search = req.nextUrl.searchParams.get('search');
+    const query = req.nextUrl.searchParams;
+    const limit = pageSize(query.get('limit'), 30);
+    const after = readCursor(query.get('cursor'));
+    const folderId = query.get('folderId');
+    const type = query.get('type') ?? '';
+    const pattern = TYPE_PATTERNS[type] ?? null;
 
-    // A conditional select() string (e.g. '*, ocr_results!inner(id)') breaks
-    // supabase-js's compile-time query-string parser — it only type-checks
-    // string literals, not a runtime-computed one. Two queries instead.
-    let scannedFileIds: string[] | null = null;
-    if (type === 'scan') {
-      const { data: ocrRows, error: ocrErr } = await admin.from('ocr_results').select('file_id');
-      if (ocrErr) throw ocrErr;
-      scannedFileIds = ocrRows.map((r) => r.file_id);
-    }
+    const files = await sql<StoredFile>`
+      select * from files
+      where user_id = ${user.id} and ready
+        and (${folderId}::uuid is null or folder_id = ${folderId}::uuid)
+        and (not ${query.get('favorite') === 'true'}::boolean or is_favorite)
+        and (not ${type === 'scan'}::boolean or scan_status is not null)
+        and (${pattern}::text is null or mime_type ~ ${pattern}::text)
+        and position(lower(${query.get('search') ?? ''}::text) in lower(name)) > 0
+        and (${after.time}::timestamptz is null or (created_at, id) < (${after.time}::timestamptz, ${after.id}::uuid))
+      order by created_at desc, id desc limit ${limit}`;
 
-    let q = admin
-      .from('files')
-      .select('*')
-      .eq('user_id', profileId)
-      .eq('is_deleted', false)
-      .order('created_at', { ascending: false })
-      .limit(limit);
-
-    if (cursor) q = q.lt('created_at', cursor);
-    if (folderId) q = q.eq('folder_id', folderId);
-    if (favoritesOnly) q = q.eq('is_favorite', true);
-    if (search) q = q.ilike('name', `%${search}%`);
-    if (type === 'image') q = q.like('mime_type', 'image/%');
-    else if (type === 'video') q = q.like('mime_type', 'video/%');
-    else if (type === 'document') q = q.or(DOCUMENT_MIME_OR);
-    else if (type === 'scan') q = q.in('id', scannedFileIds ?? []);
-
-    const { data, error } = await q;
-    if (error) throw error;
-
+    const last = files.at(-1);
     return NextResponse.json({
-      data: data.map(toRecord),
-      nextCursor: data.length === limit ? data[data.length - 1].created_at : null,
+      data: files.map((file) => toRecord(FileRecord, file)),
+      nextCursor: last && files.length === limit ? cursorOf(last.createdAt, last.id) : null,
     });
   } catch (error) {
     return errorResponse(error);

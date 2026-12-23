@@ -1,5 +1,5 @@
 import * as Sharing from 'expo-sharing';
-// see the comment in src/api/files.ts — /legacy is the procedural API
+// /legacy has the functions of before the File class, such as downloadAsync.
 import * as FileSystem from 'expo-file-system/legacy';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
@@ -60,7 +60,7 @@ export function useFileActions(onDeleted?: () => void) {
         label: 'Delete',
         destructive: true,
         onPress: () =>
-          showDialog('Delete file?', `“${file.name}” will be removed from your files.`, [
+          showDialog('Delete file?', `“${file.name}” will be deleted. This can’t be undone.`, [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Delete', style: 'destructive', onPress: () => deleteFile.mutate(file.id) },
           ]),

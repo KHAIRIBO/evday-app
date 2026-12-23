@@ -9,23 +9,27 @@ import { formatBytes } from '@/lib/format';
 export const metadata: Metadata = { title: 'History' };
 
 const SETTING: Record<string, string> = {
-  signups_open: 'Sign-ups',
-  assistant_on: 'AI assistant',
-  scan_on: 'Scan',
-  maintenance_on: 'Maintenance mode',
-  maintenance_message: 'Maintenance message',
+  signupsOpen: 'Sign-ups',
+  assistantOn: 'AI assistant',
+  scanOn: 'Scan',
+  maintenanceOn: 'Maintenance mode',
+  maintenanceMessage: 'Maintenance message',
   announcement: 'Announcement',
-  announcement_url: 'Announcement link',
-  default_storage_quota: 'Storage for new users',
-  ai_daily_limit: 'AI questions in 24 hours',
-  support_email: 'Contact email',
+  announcementUrl: 'Announcement link',
+  defaultStorageQuota: 'Storage for new users',
+  totalStorage: 'Storage for everyone together',
+  aiDailyLimit: 'AI questions in 24 hours',
+  supportEmail: 'Contact email',
 };
+
+const NUMBERS = ['totalStorage', 'aiDailyLimit'];
+const SIZES = ['defaultStorageQuota', 'totalStorage'];
 
 function value(name: string, v: unknown) {
   if (v === true) return 'on';
   if (v === false) return 'off';
-  if (v === null) return name === 'ai_daily_limit' ? 'no limit' : 'empty';
-  return name === 'default_storage_quota' ? formatBytes(Number(v)) : `“${v}”`;
+  if (v === null) return NUMBERS.includes(name) ? 'no limit' : 'empty';
+  return SIZES.includes(name) ? formatBytes(Number(v)) : `“${v}”`;
 }
 
 function describe({ action, target, details }: LogEntry) {
@@ -66,9 +70,9 @@ export default async function HistoryPage() {
             <li key={entry.id}>
               <span>
                 <b>{describe(entry)}</b>
-                <small>{entry.admin_email}</small>
+                <small>{entry.adminEmail}</small>
               </span>
-              <LocalTime iso={entry.created_at} />
+              <LocalTime iso={entry.createdAt.toISOString()} />
             </li>
           ))}
         </ul>

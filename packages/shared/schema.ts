@@ -13,21 +13,26 @@ export const FileRecord = z.object({
   mimeType: z.string(),
   size: z.number().int().nonnegative(),
   folderId: z.string().uuid().nullable(),
-  storagePath: z.string(),
-  thumbnailUrl: z.string().nullable(),
   isFavorite: z.boolean(),
-  isDeleted: z.boolean(),
   createdAt: z.string().datetime({ offset: true }),
   updatedAt: z.string().datetime({ offset: true }),
 });
 export type FileRecordT = z.infer<typeof FileRecord>;
 
-export const CreateFileInput = z.object({
+// A file goes up in parts, because a host such as Vercel refuses big requests:
+// POST /api/files/uploads (StartUploadInput) answers with the upload's id and
+// the size of a part, each part is PUT to /api/files/uploads/{id}/{0, 1, 2…},
+// and POST /api/files (CreateFileInput) turns the upload into a file.
+export const StartUploadInput = z.object({
   name: z.string().min(1).max(255),
-  mimeType: z.string(),
+  mimeType: z.string().max(255),
   size: z.number().int().nonnegative(),
+});
+export type StartUploadInputT = z.infer<typeof StartUploadInput>;
+
+export const CreateFileInput = z.object({
+  uploadId: z.string().uuid(),
   folderId: z.string().uuid().nullable().optional(),
-  storagePath: z.string(),
 });
 export type CreateFileInputT = z.infer<typeof CreateFileInput>;
 
@@ -37,13 +42,6 @@ export const UpdateFileInput = z.object({
   isFavorite: z.boolean().optional(),
 });
 export type UpdateFileInputT = z.infer<typeof UpdateFileInput>;
-
-export const CreateUploadUrlInput = z.object({
-  name: z.string().min(1).max(255),
-  mimeType: z.string(),
-  size: z.number().int().nonnegative(),
-});
-export type CreateUploadUrlInputT = z.infer<typeof CreateUploadUrlInput>;
 
 // ============================================================
 // Folders
@@ -158,7 +156,7 @@ export const WeatherDetail = z.object({
 export type WeatherDetailT = z.infer<typeof WeatherDetail>;
 
 // ============================================================
-// Activity — read side of activity_logs (apps/api/lib/activity.ts writes it)
+// Activity — GET /api/activity (apps/api/lib/activity.ts writes it)
 // ============================================================
 export const ActivityLogRecord = z.object({
   id: z.string().uuid(),
@@ -171,18 +169,19 @@ export const ActivityLogRecord = z.object({
 export type ActivityLogRecordT = z.infer<typeof ActivityLogRecord>;
 
 // ============================================================
-// Auth — passwordless, email-code based (see apps/api/supabase/migrations
-// /20260815000100_auth.sql for why: no password field anywhere in the
-// mobile UI, passcode/Touch ID are a LOCAL lock on the stored refresh
-// token per architecture.md, never sent to the server).
+// Auth — passwordless, with a code sent by email: there is no password field
+// anywhere in the mobile UI, and passcode/Touch ID are a LOCAL lock on the
+// stored refresh token, never sent to the server.
 // ============================================================
+const Email = z.string().trim().toLowerCase().email();
+
 export const RequestCodeInput = z.object({
-  email: z.string().email(),
+  email: Email,
 });
 export type RequestCodeInputT = z.infer<typeof RequestCodeInput>;
 
 export const VerifyCodeInput = z.object({
-  email: z.string().email(),
+  email: Email,
   code: z.string().length(6).regex(/^\d{6}$/),
 });
 export type VerifyCodeInputT = z.infer<typeof VerifyCodeInput>;

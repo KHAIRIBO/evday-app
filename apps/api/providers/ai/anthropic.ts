@@ -55,13 +55,8 @@ export class AnthropicProvider implements AIProvider {
   }
 }
 
-/**
- * Not part of AIProvider — reached through readImageText() in ./index.
- * Takes a signed URL rather than fetching
- * and base64-encoding the image itself — one fewer network hop, and the
- * Messages API supports image blocks with a `url` source directly.
- */
-export async function extractTextFromImage(apiKey: string, imageUrl: string): Promise<string> {
+/** Not part of AIProvider — reached through readImageText() in ./index. */
+export async function extractTextFromImage(apiKey: string, base64: string, mimeType: string): Promise<string> {
   const client = new Anthropic({ apiKey });
   const response = await client.messages.create({
     model: MODEL,
@@ -70,7 +65,7 @@ export async function extractTextFromImage(apiKey: string, imageUrl: string): Pr
       {
         role: 'user',
         content: [
-          { type: 'image', source: { type: 'url', url: imageUrl } },
+          { type: 'image', source: { type: 'base64', media_type: mimeType as Anthropic.Base64ImageSource['media_type'], data: base64 } },
           { type: 'text', text: OCR_PROMPT },
         ],
       },

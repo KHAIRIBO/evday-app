@@ -1,13 +1,11 @@
-// expo-file-system's default export is a new class-based (File/Directory/
-// Paths) API as of this SDK — the procedural getInfoAsync/createUploadTask
-// functions used below now live under the /legacy compatibility entry
-// point instead.
-import * as FileSystem from 'expo-file-system/legacy';
+import { File, FileMode } from 'expo-file-system';
 import { Platform } from 'react-native';
 
-import type { CreateFileInputT, FileRecordT, UpdateFileInputT } from '@workspace/shared/schema';
+import type { CreateFileInputT, FileRecordT, StartUploadInputT, UpdateFileInputT } from '@workspace/shared/schema';
 
-import { request, requestPage } from './client';
+import { getServerUrl } from '@/lib/server';
+
+import { ApiError, request, requestPage } from './client';
 
 export const filesApi = {
   list: (opts: { cursor?: string; folderId?: string; favorite?: boolean; type?: string; search?: string } = {}) => {
@@ -24,21 +22,54 @@ export const filesApi = {
   update: (id: string, patch: UpdateFileInputT) =>
     request<FileRecordT>(`/api/files/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   remove: (id: string) => request<void>(`/api/files/${id}`, { method: 'DELETE' }),
-  signedUrl: (id: string) => request<{ url: string }>(`/api/files/${id}/signed-url`),
-
-  uploadUrl: (input: { name: string; mimeType: string; size: number }) =>
-    request<{ uploadUrl: string; storagePath: string; fileId: string }>('/api/files/upload-url', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    }),
-
-  create: (input: CreateFileInputT) => request<FileRecordT>('/api/files', { method: 'POST', body: JSON.stringify(input) }),
+  /** An address that an image, a player or a download can open for an hour. */
+  signedUrl: async (id: string) => {
+    const { url } = await request<{ url: string }>(`/api/files/${id}/signed-url`);
+    return { url: getServerUrl() + url };
+  },
 };
 
-/**
- * The full 3-step upload from architecture.md: signed URL -> direct PUT to
- * storage -> commit the metadata row. `onProgress` gets 0..1.
- */
+// Enough for one part of 2 MB on a slow mobile connection.
+const PART_TIMEOUT_MS = 120_000;
+const TRIES = 4;
+
+/** A phone often loses its connection for a moment, so a request that got no answer is sent again. */
+async function untilAnswered<T>(send: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await send();
+    } catch (error) {
+      const noAnswer = error instanceof ApiError && error.status === 0;
+      if (!noAnswer || attempt === TRIES) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
+    }
+  }
+}
+
+interface Source {
+  size: number;
+  read: (start: number, length: number) => Blob | Uint8Array<ArrayBuffer>;
+  close: () => void;
+}
+
+/** Reads a file piece by piece, so a long video never has to fit in memory. */
+async function openSource(uri: string): Promise<Source> {
+  if (Platform.OS === 'web') {
+    const blob = await fetch(uri).then((response) => response.blob());
+    return { size: blob.size, read: (start, length) => blob.slice(start, start + length), close: () => {} };
+  }
+  const handle = new File(uri).open(FileMode.ReadOnly);
+  return {
+    size: handle.size ?? 0,
+    read: (start, length) => {
+      handle.offset = start;
+      return handle.readBytes(length);
+    },
+    close: () => handle.close(),
+  };
+}
+
+/** Sends a file to the server in parts (see StartUploadInput in the shared schema). `onProgress` gets 0..1. */
 export async function uploadFile(
   uri: string,
   name: string,
@@ -46,40 +77,29 @@ export async function uploadFile(
   folderId: string | null,
   onProgress?: (progress: number) => void,
 ): Promise<FileRecordT> {
-  if (Platform.OS === 'web') {
-    const blob = await fetch(uri).then((response) => {
-      if (!response.ok) throw new Error(`Could not read file (status ${response.status})`);
-      return response.blob();
+  const source = await openSource(uri);
+  const { size } = source;
+  try {
+    const start: StartUploadInputT = { name, mimeType, size };
+    const { id: uploadId, partSize } = await request<{ id: string; partSize: number }>('/api/files/uploads', {
+      method: 'POST',
+      body: JSON.stringify(start),
     });
-    const size = blob.size;
-    const { uploadUrl, storagePath } = await filesApi.uploadUrl({ name, mimeType, size });
-    const result = await fetch(uploadUrl, {
-      method: 'PUT',
-      headers: { 'Content-Type': mimeType },
-      body: blob,
-    });
-    if (!result.ok) throw new Error(`Upload failed (status ${result.status})`);
-    onProgress?.(1);
-    return filesApi.create({ name, mimeType, size, folderId, storagePath });
+    try {
+      for (let sent = 0; sent < size; sent += partSize) {
+        const body = source.read(sent, Math.min(partSize, size - sent));
+        const part = { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body };
+        await untilAnswered(() => request<void>(`/api/files/uploads/${uploadId}/${sent / partSize}`, part, PART_TIMEOUT_MS));
+        onProgress?.(Math.min(1, (sent + partSize) / size));
+      }
+      const file: CreateFileInputT = { uploadId, folderId };
+      return await untilAnswered(() => request<FileRecordT>('/api/files', { method: 'POST', body: JSON.stringify(file) }));
+    } catch (error) {
+      // Frees the space at once; without this the server does it after an hour.
+      request<void>(`/api/files/uploads/${uploadId}`, { method: 'DELETE' }).catch(() => {});
+      throw error;
+    }
+  } finally {
+    source.close();
   }
-
-  const info = await FileSystem.getInfoAsync(uri);
-  const size = info.exists ? (info.size ?? 0) : 0;
-
-  const { uploadUrl, storagePath } = await filesApi.uploadUrl({ name, mimeType, size });
-
-  const task = FileSystem.createUploadTask(
-    uploadUrl,
-    uri,
-    { httpMethod: 'PUT', headers: { 'Content-Type': mimeType } },
-    (data) => onProgress?.(data.totalBytesExpectedToSend ? data.totalBytesSent / data.totalBytesExpectedToSend : 0),
-  );
-
-  const result = await task.uploadAsync().catch(() => null);
-  if (!result) throw new Error('The upload was interrupted. Check your internet connection and try again.');
-  if (result.status < 200 || result.status >= 300) {
-    throw new Error(`The file storage refused the upload (error ${result.status}).`);
-  }
-
-  return filesApi.create({ name, mimeType, size, folderId, storagePath });
 }

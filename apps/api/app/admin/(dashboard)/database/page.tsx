@@ -1,34 +1,30 @@
 import type { Metadata } from 'next';
 
 import { DatabaseProblem } from '@/components/admin/problem';
-import { getDatabase, load, projectRef } from '@/lib/admin/data';
+import { getDatabase, isAtAiven, load } from '@/lib/admin/data';
 import { requireAdmin } from '@/lib/admin/session';
 import { formatBytes } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Database' };
 
 const WHAT: Record<string, string> = {
-  activity_logs: 'What people did and when',
-  admin_log: 'Changes made in this dashboard',
-  ai_conversations: 'Chats with the assistant',
-  ai_messages: 'Questions and answers',
-  app_settings: 'What you set in App control',
-  auth_sessions: 'Phones that are signed in',
-  email_verifications: 'Sign-in codes that were sent',
-  files: 'Files people uploaded',
+  users: 'Users',
+  files: 'Names and sizes of uploaded files',
+  file_parts: 'What is in the uploaded files, in parts of 2 MB',
   folders: 'Folders',
   notes: 'Notes',
-  ocr_results: 'Text from scanned papers',
-  profiles: 'Users',
+  conversations: 'Chats with the assistant',
+  messages: 'Questions and answers',
+  activity: 'What people did and when',
+  sessions: 'Phones that are or were signed in',
+  codes: 'Sign-in codes that were sent',
+  app_settings: 'What you set in App control',
+  admin_log: 'Changes made in this dashboard',
 };
 
 export default async function DatabasePage() {
   await requireAdmin();
   const { data, problem } = await load(getDatabase);
-  const ref = projectRef();
-  const project = ref && `https://supabase.com/dashboard/project/${ref}`;
-  const used = data?.tables.filter((t) => WHAT[t.name]);
-  const others = data?.tables.filter((t) => !WHAT[t.name]);
 
   return (
     <>
@@ -36,22 +32,16 @@ export default async function DatabasePage() {
       {problem ? (
         <DatabaseProblem problem={problem} />
       ) : (
-        <p className="under">Connected. The tables take up {formatBytes(data.bytes)}, without the uploaded files.</p>
+        <p className="under">Connected. The database takes up {formatBytes(data.bytes)}, with the uploaded files.</p>
       )}
-      {project && (
+      {isAtAiven() && (
         <p className="links">
-          <a className="btn" href={project} target="_blank" rel="noreferrer">
-            Open in Supabase
-          </a>
-          <a className="btn" href={`${project}/editor`} target="_blank" rel="noreferrer">
-            Tables
-          </a>
-          <a className="btn" href={`${project}/storage/buckets/files`} target="_blank" rel="noreferrer">
-            Uploaded files
+          <a className="btn" href="https://console.aiven.io" target="_blank" rel="noreferrer">
+            Open Aiven
           </a>
         </p>
       )}
-      {used && others && (
+      {data && (
         <div className="scroll">
           <table className="tables">
             <thead>
@@ -69,13 +59,13 @@ export default async function DatabasePage() {
               </tr>
             </thead>
             <tbody>
-              {[...used, ...others].map((t) => (
+              {data.tables.map((t) => (
                 <tr key={t.name}>
                   <th scope="row">
                     {t.name}
-                    <span className="narrow">{WHAT[t.name] ?? 'Not used by the app yet'}</span>
+                    <span className="narrow">{WHAT[t.name]}</span>
                   </th>
-                  <td className="wide">{WHAT[t.name] ?? 'Not used by the app yet'}</td>
+                  <td className="wide">{WHAT[t.name]}</td>
                   <td className="r">{t.rows.toLocaleString('en')}</td>
                   <td className="r">{formatBytes(t.bytes)}</td>
                 </tr>

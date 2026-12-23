@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 
 import icon from '@/app/icon.png';
 import { DatabaseProblem, SettingsMissing } from '@/components/admin/problem';
-import { getOverview, load } from '@/lib/admin/data';
+import { checkDatabase, load } from '@/lib/admin/data';
 import { currentAdmin, missingSettings } from '@/lib/admin/session';
 
 import { LoginForm } from './login-form';
@@ -15,7 +15,8 @@ export const dynamic = 'force-dynamic';
 export default async function LoginPage() {
   if (await currentAdmin()) redirect('/admin');
   const missing = missingSettings();
-  const { problem } = await load(getOverview); // the code is kept in the database, so without one there's no way in
+  // The code is kept in the database, so without one there's no way in.
+  const { problem } = missing.length ? {} : await load(checkDatabase);
 
   return (
     <main className="login">

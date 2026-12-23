@@ -32,38 +32,41 @@ function Field({ name, value, label, hint, unit, ...input }: FieldProps) {
   );
 }
 
+const inMB = (bytes: number) => +(bytes / 1024 ** 2).toFixed(2);
+
 export function SettingsForm({ settings: s }: { settings: AppSettings }) {
   const { state, onSubmit, pending } = useSubmit(saveSettings, {});
   return (
     <form className="settings" onSubmit={onSubmit}>
       <section>
         <h2>Who can get in</h2>
-        <Switch name="signups_open" on={s.signupsOpen} label="Sign-ups" hint="New people can create an account. When this is off, only the users you already have can sign in." />
-        <Switch name="maintenance_on" on={s.maintenanceOn} label="Maintenance mode" hint="Closes the app for everyone. They see the message below instead. Nothing is deleted." />
-        <Field name="maintenance_message" value={s.maintenanceMessage} label="Maintenance message" hint="Leave it empty for the standard text: “We’re working on khairibo and will be back soon.”" maxLength={300} />
+        <Switch name="signupsOpen" on={s.signupsOpen} label="Sign-ups" hint="New people can create an account. When this is off, only the users you already have can sign in." />
+        <Switch name="maintenanceOn" on={s.maintenanceOn} label="Maintenance mode" hint="Closes the app for everyone. They see the message below instead. Nothing is deleted." />
+        <Field name="maintenanceMessage" value={s.maintenanceMessage} label="Maintenance message" hint="Leave it empty for the standard text: “We’re working on khairibo and will be back soon.”" maxLength={300} />
       </section>
 
       <section>
         <h2>Features</h2>
-        <Switch name="assistant_on" on={s.assistantOn} label="AI assistant" hint="People can ask questions about their files. Turning it off also stops what the AI costs you." />
-        <Switch name="scan_on" on={s.scanOn} label="Scan" hint="People can turn a photo of a paper into text. This uses the AI too." />
+        <Switch name="assistantOn" on={s.assistantOn} label="AI assistant" hint="People can ask questions about their files. Turning it off also stops what the AI costs you." />
+        <Switch name="scanOn" on={s.scanOn} label="Scan" hint="People can turn a photo of a paper into text. This uses the AI too." />
       </section>
 
       <section>
         <h2>Message to everyone</h2>
         <Field name="announcement" value={s.announcement} label="Announcement" hint="Shown at the top of Home in the app. Leave it empty to show nothing." maxLength={200} />
-        <Field name="announcement_url" value={s.announcementUrl} label="Link" hint="Opens when someone taps the announcement, for example the page with a new version." inputMode="url" placeholder="https://" maxLength={500} />
+        <Field name="announcementUrl" value={s.announcementUrl} label="Link" hint="Opens when someone taps the announcement, for example the page with a new version." inputMode="url" placeholder="https://" maxLength={500} />
       </section>
 
       <section>
         <h2>Limits</h2>
-        <Field name="default_storage_quota" value={+(s.defaultStorageQuota / 1024 ** 3).toFixed(2)} unit="GB" label="Storage for new users" hint="People who already have an account keep their own limit. You can change that on their page." inputMode="decimal" className="short" />
-        <Field name="ai_daily_limit" value={s.aiDailyLimit} unit="questions" label="AI questions per user in 24 hours" hint="Leave it empty for no limit." inputMode="numeric" className="short" />
+        <Field name="defaultStorageQuota" value={inMB(s.defaultStorageQuota)} unit="MB" label="Storage for new users" hint="People who already have an account keep their own limit. You can change that on their page." inputMode="decimal" className="short" />
+        <Field name="totalStorage" value={s.totalStorage === null ? null : inMB(s.totalStorage)} unit="MB" label="Storage for everyone together" hint="When all files together reach this, nobody can add more. Keep it well under the size of your database plan. Leave it empty for no limit." inputMode="decimal" className="short" />
+        <Field name="aiDailyLimit" value={s.aiDailyLimit} unit="questions" label="AI questions per user in 24 hours" hint="Leave it empty for no limit." inputMode="numeric" className="short" />
       </section>
 
       <section>
         <h2>Contact</h2>
-        <Field name="support_email" value={s.supportEmail} label="Contact email" hint="Everyone can see this: it’s on the website and shown to people you block. Leave it empty to show none." inputMode="email" maxLength={200} />
+        <Field name="supportEmail" value={s.supportEmail} label="Contact email" hint="Everyone can see this: it’s on the website and shown to people you block. Leave it empty to show none." inputMode="email" maxLength={200} />
       </section>
 
       <div className="save">

@@ -1,18 +1,12 @@
 import type { ChatTurn } from '@/providers/ai';
 
+import { sql, type StoredFile } from './db';
 import { ApiError } from './errors';
 import { fileText } from './file-text';
-import { admin } from './supabase-admin';
 
-export async function assertOwnsConversation(profileId: string, conversationId: string) {
-  const { data, error } = await admin
-    .from('ai_conversations')
-    .select('id')
-    .eq('id', conversationId)
-    .eq('user_id', profileId)
-    .maybeSingle();
-  if (error) throw new ApiError(500, 'DB_ERROR', error.message);
-  if (!data) throw new ApiError(404, 'NOT_FOUND', 'Conversation not found');
+export async function assertOwnsConversation(userId: string, conversationId: string) {
+  const [found] = await sql`select 1 from conversations where id = ${conversationId} and user_id = ${userId}`;
+  if (!found) throw new ApiError(404, 'NOT_FOUND', 'Conversation not found');
 }
 
 const MAX_HISTORY_MESSAGES = 20;
@@ -20,26 +14,21 @@ const MAX_HISTORY_CHARS = 12_000;
 
 /** The latest turns of a chat, oldest first — without them every question is the AI's first. */
 export async function recentHistory(conversationId: string): Promise<ChatTurn[]> {
-  const { data, error } = await admin
-    .from('ai_messages')
-    .select('role, content')
-    .eq('conversation_id', conversationId)
-    .in('role', ['user', 'assistant'])
-    .order('created_at', { ascending: false })
-    .limit(MAX_HISTORY_MESSAGES);
-  if (error) throw new ApiError(500, 'DB_ERROR', error.message);
-  return trimHistory(data);
+  return trimHistory(
+    await sql<ChatTurn>`
+      select role, content from messages where conversation_id = ${conversationId}
+      order by created_at desc limit ${MAX_HISTORY_MESSAGES}`,
+  );
 }
 
-/** Takes rows newest first; keeps what fits, and starts on a question because some providers require it. */
-export function trimHistory(rows: { role: string; content: string | null }[]): ChatTurn[] {
+/** Takes messages newest first; keeps what fits, and starts on a question because some providers require it. */
+export function trimHistory(messages: ChatTurn[]): ChatTurn[] {
   const turns: ChatTurn[] = [];
   let size = 0;
-  for (const { role, content } of rows) {
-    if (!content) continue; // a reply that failed before its first word
+  for (const { role, content } of messages) {
     size += content.length;
     if (size > MAX_HISTORY_CHARS) break;
-    turns.unshift({ role: role as ChatTurn['role'], content });
+    turns.unshift({ role, content });
   }
   while (turns[0]?.role === 'assistant') turns.shift();
   return turns;
@@ -53,21 +42,17 @@ const MAX_CONTEXT_CHARS = 30_000;
  * the AI provider. Only attachments the requesting user actually owns are
  * included — an attachment id for someone else's file is silently
  * dropped, not an error, since it just means less context, not a security
- * hole (files is still scoped by user_id in the query below).
+ * hole (files are still looked up by their owner below).
  */
-export async function gatherContext(profileId: string, attachments?: string[]): Promise<string | undefined> {
+export async function gatherContext(userId: string, attachments?: string[]): Promise<string | undefined> {
   if (!attachments?.length) return undefined;
 
-  const { data: files, error } = await admin
-    .from('files')
-    .select('id, name, mime_type, size, storage_path, ocr_results(extracted_text)')
-    .in('id', attachments)
-    .eq('user_id', profileId);
-  if (error) throw new ApiError(500, 'DB_ERROR', error.message);
-  if (!files?.length) return undefined;
+  const attached = await sql<StoredFile>`
+    select * from files where id = any(${attachments}::uuid[]) and user_id = ${userId} and ready`;
+  if (!attached.length) return undefined;
 
   let context = '';
-  for (const file of files) {
+  for (const file of attached) {
     const room = MAX_CONTEXT_CHARS - context.length;
     if (room <= 0) break;
     const text = await fileText(file);
@@ -105,7 +90,8 @@ export function withPersistence(source: ReadableStream, onDone: (fullText: strin
       controller.enqueue(chunk);
     },
     async flush() {
-      await onDone(full);
+      // The answer has already arrived on the phone; failing to keep it must not turn it into an error there.
+      await onDone(full).catch((error) => console.error('[assistant] could not keep the answer', (error as Error).message));
     },
   });
 

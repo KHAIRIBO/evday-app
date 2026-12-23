@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 // no user yet (register, login), so it can't gate on a valid JWT. This
 // layer only does CORS. The per-user rate-limit budgets (assistant,
 // upload) live in the routes that need them, via lib/rate-limit.ts, where
-// profileId is already resolved; the "general" 1000 req/h budget it also
+// the user is already known; the "general" 1000 req/h budget it also
 // defines isn't wired into every route yet — hitting it per-request from
 // edge middleware would add a Redis round-trip to every single call, so
 // it needs a deliberate call before that trade-off is worth making.
@@ -41,7 +41,7 @@ export function middleware(req: NextRequest) {
 
 function applyCors(res: NextResponse, origin: string) {
   res.headers.set('Access-Control-Allow-Origin', origin);
-  res.headers.set('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+  res.headers.set('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
   res.headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
   res.headers.set('Vary', 'Origin');
 }

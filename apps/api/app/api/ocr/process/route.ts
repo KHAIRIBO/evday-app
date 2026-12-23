@@ -3,65 +3,38 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { requireUser } from '@/lib/auth';
 import { getSettings } from '@/lib/controls';
+import { sql, type StoredFile } from '@/lib/db';
 import { ApiError, errorResponse, validationError } from '@/lib/errors';
-import { getProfileId } from '@/lib/profile';
-import { admin } from '@/lib/supabase-admin';
-import { readImageText } from '@/providers/ai';
-import { getStorageProvider } from '@/providers/storage';
-
-function toRecord(row: Record<string, unknown>) {
-  return OcrResult.parse({
-    id: row.id,
-    fileId: row.file_id,
-    extractedText: row.extracted_text,
-    processingStatus: row.processing_status,
-    createdAt: row.created_at,
-  });
-}
+import { toRecord } from '@/lib/records';
+import { readFile } from '@/lib/storage';
+import { MAX_PHOTO_BYTES, readImageText } from '@/providers/ai';
 
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser(req);
     if (!(await getSettings()).scanOn) throw new ApiError(403, 'FEATURE_OFF', 'Scanning is turned off right now.');
-    const profileId = await getProfileId(user.id);
     const parsed = OcrProcessInput.safeParse(await req.json());
     if (!parsed.success) return validationError(parsed.error);
 
-    const { data: file, error } = await admin
-      .from('files')
-      .select('id, storage_path, mime_type')
-      .eq('id', parsed.data.fileId)
-      .eq('user_id', profileId)
-      .maybeSingle();
-    if (error) throw error;
+    const [file] = await sql<StoredFile>`select * from files where id = ${parsed.data.fileId} and user_id = ${user.id} and ready`;
     if (!file) throw new ApiError(404, 'NOT_FOUND', 'File not found');
-    if (!file.mime_type?.startsWith('image/')) {
+    if (!file.mimeType.startsWith('image/')) {
       throw new ApiError(422, 'UNSUPPORTED_TYPE', 'OCR currently only supports image files');
     }
+    if (file.size > MAX_PHOTO_BYTES) throw new ApiError(413, 'TOO_BIG', 'This photo is too big to read. The limit is 7 MB.');
 
-    const { data: pending, error: pendingErr } = await admin
-      .from('ocr_results')
-      .insert({ file_id: file.id, processing_status: 'pending' })
-      .select('id')
-      .single();
-    if (pendingErr) throw new ApiError(500, 'DB_ERROR', pendingErr.message);
-
+    await sql`update files set scan_status = 'pending', scanned_at = now() where id = ${file.id}`;
     try {
-      const { url } = await getStorageProvider().createSignedDownloadUrl(file.storage_path);
-      const text = await readImageText(url);
-
-      const { data: result, error: updateErr } = await admin
-        .from('ocr_results')
-        .update({ extracted_text: text, processing_status: 'completed' })
-        .eq('id', pending.id)
-        .select()
-        .single();
-      if (updateErr) throw new ApiError(500, 'DB_ERROR', updateErr.message);
-
-      return NextResponse.json({ data: toRecord(result) });
-    } catch (ocrError) {
-      await admin.from('ocr_results').update({ processing_status: 'failed' }).eq('id', pending.id);
-      throw ocrError;
+      const text = await readImageText(await readFile(file), file.mimeType);
+      // A file is scanned once at a time, so the result goes by the file's id.
+      const [result] = await sql`
+        update files set scan_status = 'completed', scan_text = ${text}, scanned_at = now() where id = ${file.id}
+        returning id, id as file_id, scan_text as extracted_text, scan_status as processing_status, scanned_at as created_at`;
+      if (!result) throw new ApiError(404, 'NOT_FOUND', 'File not found'); // deleted in the meantime
+      return NextResponse.json({ data: toRecord(OcrResult, result) });
+    } catch (error) {
+      await sql`update files set scan_status = 'failed' where id = ${file.id}`;
+      throw error;
     }
   } catch (error) {
     return errorResponse(error);

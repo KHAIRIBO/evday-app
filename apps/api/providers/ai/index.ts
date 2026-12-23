@@ -56,16 +56,21 @@ export const getAIProvider = (name = process.env.AI_PROVIDER ?? 'anthropic') => 
   return factory();
 };
 
+/** The AI services take 10 MB of base64, which is a third larger than the photo itself. */
+export const MAX_PHOTO_BYTES = 7 * 1024 * 1024;
+
 /**
  * Reads the words in a photo, with whichever configured service can see
  * images. Separate from getAIProvider() because the chat model is often
- * text-only (most free OpenRouter ones are).
+ * text-only (most free OpenRouter ones are). The photo itself is sent, not a
+ * link: while the server runs at home, no link to it works from outside.
  */
-export async function readImageText(imageUrl: string): Promise<string> {
+export async function readImageText(photo: Buffer, mimeType: string): Promise<string> {
   const { ANTHROPIC_API_KEY, OPENROUTER_API_KEY, OPENROUTER_VISION_MODEL } = process.env;
-  if (ANTHROPIC_API_KEY) return extractTextFromImage(ANTHROPIC_API_KEY, imageUrl);
+  const base64 = photo.toString('base64');
+  if (ANTHROPIC_API_KEY) return extractTextFromImage(ANTHROPIC_API_KEY, base64, mimeType);
   // openrouter/free picks a free model that accepts images, so it keeps
   // working when any single free model is withdrawn.
-  if (OPENROUTER_API_KEY) return new OpenRouterProvider(OPENROUTER_API_KEY, OPENROUTER_VISION_MODEL || 'openrouter/free').readImage(imageUrl);
+  if (OPENROUTER_API_KEY) return new OpenRouterProvider(OPENROUTER_API_KEY, OPENROUTER_VISION_MODEL || 'openrouter/free').readImage(`data:${mimeType};base64,${base64}`);
   throw new ApiError(500, 'CONFIG_ERROR', 'Reading photos needs OPENROUTER_API_KEY or ANTHROPIC_API_KEY on the server.');
 }

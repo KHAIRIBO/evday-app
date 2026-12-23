@@ -1,9 +1,10 @@
 // pnpm db:setup
 //
-// Gets the Supabase database ready and connects the server to it. It wakes the
-// project if it's paused (or creates one), runs the files in supabase/migrations
-// that it doesn't have yet, and writes the connection into apps/api/.env.
-// Running it again is safe: what is already there stays as it is.
+// Connects the server to its PostgreSQL database and gets the database ready. It
+// asks for the database's address the first time, runs the files in
+// apps/api/database that the database doesn't have yet, and writes what the
+// server needs into apps/api/.env. Running it again is safe: what is already
+// there stays as it is.
 
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -11,13 +12,15 @@ import { createInterface } from 'node:readline';
 import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
+import pg from 'pg';
+
+import { connectionOptions } from '../lib/db-options.mjs';
+
 const ENV_FILE = fileURLToPath(new URL('../.env', import.meta.url));
-const MIGRATIONS = fileURLToPath(new URL('../../../supabase/migrations/', import.meta.url));
-const NAME = 'khairibo';
+const SQL_FILES = fileURLToPath(new URL('../database/', import.meta.url));
 const AGAIN = 'Then run pnpm db:setup again.';
 
 const say = (text) => console.log(text);
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Something the person running this can fix; shown as it is, without a stack trace. */
 class Stop extends Error {}
@@ -38,22 +41,17 @@ function ask(question, { hidden = false } = {}) {
     process.stdin.ref();
     const prompt = createInterface({ input: process.stdin, output, terminal: process.stdin.isTTY });
     prompt.on('SIGINT', () => process.exit(130));
-    prompt.question(question, (answer) => {
-      prompt.close();
+    prompt.on('close', () => {
       process.stdin.unref(); // or the finished script would keep waiting for the keyboard
       if (hidden) say('');
+      resolve(''); // only counts when it was closed without an answer (Ctrl+D)
+    });
+    prompt.question(question, (answer) => {
       resolve(answer.trim());
+      prompt.close();
     });
     muted = hidden;
   });
-}
-
-async function choose(question, options) {
-  options.forEach((option, i) => say(`  ${i + 1}  ${option}`));
-  for (;;) {
-    const number = Number(await ask(`${question} Type its number: `));
-    if (Number.isInteger(number) && number >= 1 && number <= options.length) return number - 1;
-  }
 }
 
 const agrees = async (question) => /^y(es)?$/i.test(await ask(`${question} (y/n) `));
@@ -72,245 +70,157 @@ function getEnv(name) {
 }
 
 function setEnv(name, value) {
-  const before = getEnv(name);
-  if (before === value) return;
+  if (getEnv(name) === value) return;
   const eol = env.includes('\r\n') ? '\r\n' : '\n';
   const line = new RegExp(`^[ \\t]*${name}[ \\t]*=[^\\r\\n]*`, 'gm');
-  // The old value stays above the new one as a comment, in case it's needed again.
-  const entry = `${before ? `# before db:setup: ${name}=${before}${eol}` : ''}${name}=${value}`;
+  const entry = `${name}=${value}`;
   if (line.test(env)) env = env.replace(line, () => entry);
   else env += `${env && !env.endsWith('\n') ? eol : ''}${entry}${eol}`;
 }
 
 // ============================================================
-// Supabase
+// Connecting
 // ============================================================
 
-let token = '';
+/** Takes an address on its own as well as the whole line hosts offer to copy: psql 'postgres://…' */
+async function askAddress() {
+  say('Paste the address of your PostgreSQL database and press Enter. You won’t see it.');
+  say('At Aiven: open https://console.aiven.io, choose the database and press the copy button next to “Service URI”.');
+  const answer = await ask('Address: ', { hidden: true });
+  const address = answer.match(/postgres(?:ql)?:\/\/[^\s'"]+/)?.[0];
+  if (!address || !URL.canParse(address)) throw new Stop('That isn’t the address of a PostgreSQL database. It starts with postgres:// — run pnpm db:setup again.');
+  if (/REVEAL_PASSWORD/.test(address)) throw new Stop('That address has no password in it yet. Use the copy button next to it, which adds the password. Then run pnpm db:setup again.');
+  return address;
+}
 
-async function supabase(path, { method = 'GET', body } = {}) {
-  for (let attempt = 1; ; attempt++) {
-    let res;
+const isRefused = (error) => /^(28|3D000)/.test(error.code ?? '');
+const isUntrusted = (error) => /CERT|ALTNAME|ISSUER|VERIFY_LEAF/.test(error.code ?? '');
+
+async function connect(address, ca) {
+  const client = new pg.Client({ ...connectionOptions(address, ca), connectionTimeoutMillis: 20_000 });
+  client.on('error', () => {}); // a lost connection also makes the query fail, and that is reported
+  try {
+    await client.connect();
+    return client;
+  } catch (error) {
+    await client.end().catch(() => {});
+    if (isRefused(error) || isUntrusted(error)) throw error;
+    const { hostname } = new URL(address);
+    const aiven = hostname.endsWith('.aivencloud.com')
+      ? ' Open https://console.aiven.io and choose the database. It has to say “Running”. If it says “Powered off”, press “Power on” and wait a few minutes.'
+      : ' Check that it is running.';
+    throw new Stop(`The database at ${hostname} doesn’t answer (${error.code ?? error.message}).${aiven} ${AGAIN}`);
+  }
+}
+
+/** The certificate the host signs its servers with, which the server sends along. Null when it uses a public one. */
+function hostCertificate(client) {
+  const { stream } = client.connection;
+  if (!stream.encrypted) return null;
+  let certificate = stream.getPeerCertificate(true);
+  while (certificate.issuerCertificate && certificate.issuerCertificate !== certificate) certificate = certificate.issuerCertificate;
+  if (!certificate.ca) return null;
+  const pem = certificate.raw.toString('base64').replace(/.{64}/g, '$&\n').trimEnd();
+  return Buffer.from(`-----BEGIN CERTIFICATE-----\n${pem}\n-----END CERTIFICATE-----\n`).toString('base64');
+}
+
+async function openDatabase() {
+  let address = process.env.DATABASE_URL || getEnv('DATABASE_URL') || (await askAddress());
+  let ca = address === getEnv('DATABASE_URL') ? getEnv('DATABASE_CA') : '';
+  let client;
+  while (!client) {
     try {
-      res = await fetch(`https://api.supabase.com/v1${path}`, {
-        method,
-        headers: { Authorization: `Bearer ${token}`, ...(body && { 'Content-Type': 'application/json' }) },
-        body: body && JSON.stringify(body),
+      client = await connect(address, ca);
+    } catch (error) {
+      if (isUntrusted(error)) {
+        say(`The database has another certificate than before (${error.code}). That is normal after you made a new database or a new certificate for it.`);
+        if (!(await agrees('Did you?'))) throw new Stop('Nothing was changed.');
+        ca = '';
+      } else if (isRefused(error)) {
+        say(`The database refused the address: ${error.message}.`);
+        address = await askAddress();
+        ca = '';
+      } else throw error;
+    }
+  }
+  if (!ca) {
+    ca = hostCertificate(client) ?? '';
+    if (ca) {
+      // Once more with the check switched on, the way the server will do it.
+      await client.end();
+      client = await connect(address, ca).catch((error) => {
+        if (!isUntrusted(error)) throw error;
+        ca = '';
+        return connect(address);
       });
-    } catch {
-      throw new Stop(`Supabase can’t be reached. Check the internet connection. ${AGAIN}`);
     }
-    if (res.status === 429 && attempt < 5) {
-      await sleep(15_000);
-      continue;
-    }
-    const text = await res.text();
-    let data = text;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      // not every answer is JSON
-    }
-    if (res.ok) return data;
-    if (res.status === 401) throw new Stop('Supabase didn’t accept the token. Make a new one and run pnpm db:setup again.');
-    throw new Stop(`Supabase answered: ${data?.message ?? (text.slice(0, 300) || 'no reason given')} (${res.status})`);
   }
-}
-
-async function getToken() {
-  if (process.env.SUPABASE_ACCESS_TOKEN) return process.env.SUPABASE_ACCESS_TOKEN.trim();
-  say('This needs an access token from your Supabase account, once. It isn’t saved.');
-  say('  1  Open https://supabase.com/dashboard/account/tokens');
-  say('  2  Press "Generate new token", call it khairibo and copy it');
-  say('  3  Paste it here. You won’t see it. Then press Enter');
-  const answer = await ask('Token: ', { hidden: true });
-  if (!answer) throw new Stop('Nothing was pasted. Run pnpm db:setup again when you have the token.');
-  return answer;
-}
-
-async function createProject() {
-  const organizations = await supabase('/organizations');
-  if (!organizations.length) throw new Stop(`Your Supabase account has no organization yet. Make one at https://supabase.com/dashboard/new. ${AGAIN}`);
-  const organization =
-    organizations.length === 1
-      ? organizations[0]
-      : organizations[await choose('Which organization should it be in?', organizations.map((o) => o.name))];
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
-  const code = zone.startsWith('America/') ? 'americas' : /^(Europe|Africa|Atlantic)\//.test(zone) ? 'emea' : 'apac';
-  say(`Creating the project ${NAME}…`);
-  return supabase('/projects', {
-    method: 'POST',
-    body: {
-      name: NAME,
-      organization_slug: organization.slug,
-      // Only for direct connections, which nothing here makes. It can be set anew in the Supabase dashboard.
-      db_pass: randomBytes(24).toString('base64url'),
-      region_selection: { type: 'smartGroup', code },
-    },
-  });
-}
-
-async function findProject() {
-  const projects = (await supabase('/projects')).filter((p) => !['REMOVED', 'GOING_DOWN'].includes(p.status));
-  const ref = getEnv('SUPABASE_URL').match(/^https:\/\/([a-z]{20})\.supabase\.co/)?.[1];
-  const known = projects.find((p) => p.ref === ref);
-  if (known) return known;
-
-  if (ref) say(`The project in apps/api/.env (${ref}) isn’t in this Supabase account. It was deleted, or it belongs to another account.`);
-  if (projects.length) {
-    say('Your Supabase projects:');
-    const picked = await choose('Which one is for khairibo?', [
-      ...projects.map((p) => `${p.name} (${p.ref}${p.status === 'INACTIVE' ? ', paused' : ''})`),
-      'Create a new one',
-    ]);
-    if (picked < projects.length) return projects[picked];
-  }
-  // A paid organization is charged for every project.
-  if (!(await agrees('Create a new project? It’s free on Supabase’s free plan.'))) throw new Stop('Nothing was changed.');
-  return createProject();
-}
-
-async function untilRunning(ref) {
-  const page = `https://supabase.com/dashboard/project/${ref}`;
-  let resumed = false;
-  let waiting = false;
-  for (const end = Date.now() + 15 * 60_000; Date.now() < end; await sleep(5000)) {
-    const { status } = await supabase(`/projects/${ref}`);
-    if (status === 'ACTIVE_HEALTHY') {
-      const services = await supabase(`/projects/${ref}/health?services=auth,db,rest,storage`);
-      if (services.every((s) => s.status === 'ACTIVE_HEALTHY')) {
-        if (waiting) say('');
-        return;
-      }
-    }
-    if (/FAILED|REMOVED|GOING_DOWN/.test(status)) throw new Stop(`Supabase couldn’t start the project (${status}). Look at ${page}.`);
-    if (status === 'INACTIVE' && !resumed) {
-      say('The project is paused. Waking it up…');
-      await supabase(`/projects/${ref}/restore`, { method: 'POST' });
-      resumed = true;
-    }
-    if (!waiting) process.stdout.write('Waiting for the database to start. This can take a few minutes ');
-    waiting = true;
-    process.stdout.write('.');
-  }
-  throw new Stop(`The project is still starting. Look at ${page}. ${AGAIN}`);
+  setEnv('DATABASE_URL', address);
+  setEnv('DATABASE_CA', ca);
+  return client;
 }
 
 // ============================================================
 // Tables
 // ============================================================
 
-async function migrate(ref) {
-  const sql = (query) => supabase(`/projects/${ref}/database/query`, { method: 'POST', body: { query } });
-
-  // What each file from before this script makes. A project set up by hand has it, but no record of the file.
-  const [state] = await sql(`
-    select
-      to_regclass('public.profiles') is not null and to_regclass('public.files') is not null as "20260815120000",
-      to_regclass('public.auth_sessions') is not null as "20260815120100",
-      exists (select from pg_proc where proname = 'user_analytics_summary' and pronamespace = 'public'::regnamespace) as "20260815120200",
-      (select count(*)::int from pg_tables where schemaname = 'public') as tables`);
-  if (!state['20260815120000'] && state.tables > 0) {
-    say(`This project already has ${state.tables} tables that aren’t khairibo’s, so another app may be using it.`);
+async function createTables(client) {
+  const [{ others, record }] = (
+    await client.query(`
+      select (select count(*)::int from pg_tables where schemaname = 'public') as others, to_regclass('public.setup_files') is not null as record`)
+  ).rows;
+  if (!record && others) {
+    say(`This database already has ${others} ${others === 1 ? 'table' : 'tables'}, so another app may be using it.`);
     if (!(await agrees('Add khairibo’s tables next to them?'))) throw new Stop('Nothing was changed.');
   }
 
-  // The same record the Supabase CLI keeps, so "supabase db push" also knows what has been run.
-  await sql(`
-    create schema if not exists supabase_migrations;
-    create table if not exists supabase_migrations.schema_migrations (version text not null primary key, statements text[], name text);`);
-  const recorded = new Set((await sql('select version from supabase_migrations.schema_migrations')).map((row) => row.version));
-
-  let changed = 0;
-  for (const file of readdirSync(MIGRATIONS).filter((f) => /^\d+_\w+\.sql$/.test(f)).sort()) {
-    const [, version, name] = file.match(/^(\d+)_(\w+)\.sql$/);
-    if (recorded.has(version)) continue;
-    const record = `insert into supabase_migrations.schema_migrations (version, name) values ('${version}', '${name}') on conflict do nothing;`;
-    if (state[version]) {
-      await sql(record);
-      continue;
+  // All or nothing: a file that fails halfway leaves nothing behind.
+  await client.query('begin');
+  try {
+    await client.query('create table if not exists setup_files (name text primary key, run_at timestamptz not null default now())');
+    await client.query('lock table setup_files');
+    const done = new Set((await client.query('select name from setup_files')).rows.map((row) => row.name));
+    const files = readdirSync(SQL_FILES).filter((name) => name.endsWith('.sql') && !done.has(name)).sort();
+    for (const name of files) {
+      say(`Running database/${name}`);
+      await client.query(readFileSync(SQL_FILES + name, 'utf8')).catch((error) => {
+        throw error.code === '42P07' ? new Stop(`The database already has a table with one of khairibo’s names (${error.message}). Use an empty database. Nothing was changed.`) : error;
+      });
+      await client.query('insert into setup_files (name) values ($1)', [name]);
     }
-    say(`Running ${file}`);
-    // Sent together, Postgres treats them as one: a file that fails halfway leaves nothing behind and isn't recorded.
-    await sql(`${readFileSync(MIGRATIONS + file, 'utf8')}\n;\n${record}`);
-    changed++;
+    await client.query('commit');
+    say(files.length ? 'The tables are ready.' : 'The tables were already up to date.');
+  } catch (error) {
+    await client.query('rollback').catch(() => {});
+    throw error;
   }
-  if (changed) await sql(`notify pgrst, 'reload schema'`);
-  say(changed ? 'The tables are ready.' : 'The tables were already up to date.');
-}
-
-// ============================================================
-// The server's key
-// ============================================================
-
-/** Calls the database the way the server does. */
-function call(url, key) {
-  return fetch(`${url}/rest/v1/rpc/admin_overview`, {
-    method: 'POST',
-    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: '{}',
-  }).catch(() => null);
-}
-
-/** Null when the key is refused. New tables can take a moment to show up, so other failures are tried again. */
-async function connect(url, key) {
-  if (!key) return null;
-  let res;
-  for (const end = Date.now() + 90_000; Date.now() < end; await sleep(3000)) {
-    res = await call(url, key);
-    if (res?.ok) return res.json();
-    if (res?.status === 401 || res?.status === 403) return null;
-  }
-  throw new Stop(`The project doesn’t answer at ${url}${res ? ` (${res.status}: ${(await res.text()).slice(0, 200)})` : ''}. Wait a few minutes. ${AGAIN}`);
-}
-
-async function getSecretKey(ref) {
-  const path = `/projects/${ref}/api-keys?reveal=true`;
-  const keys = await supabase(path);
-  const secret = keys.find((k) => k.type === 'secret' && k.api_key);
-  if (secret) return secret.api_key;
-  const made = await supabase(path, { method: 'POST', body: { type: 'secret', name: 'khairibo_server' } }).catch(() => null);
-  // Older projects may only have the previous kind of key.
-  const key = made?.api_key ?? keys.find((k) => k.name === 'service_role')?.api_key;
-  if (!key) {
-    throw new Stop(`Supabase didn’t hand out a secret key. Copy one from https://supabase.com/dashboard/project/${ref}/settings/api-keys into SUPABASE_SECRET_KEY in apps/api/.env.`);
-  }
-  return key;
 }
 
 // ============================================================
 
 async function main() {
-  token = await getToken();
-  const { ref, name } = await findProject();
-  say(`Project: ${name} (${ref})`);
-  await untilRunning(ref);
-  await migrate(ref);
+  const client = await openDatabase();
+  try {
+    await createTables(client);
+    if (!getEnv('JWT_SECRET')) setEnv('JWT_SECRET', randomBytes(48).toString('base64'));
+    if (!getEnv('ADMIN_EMAILS')) {
+      const email = await ask('Your email address. It gets the codes that open the dashboard: ');
+      if (/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(email)) setEnv('ADMIN_EMAILS', email.toLowerCase());
+      else say('That isn’t an email address. Add ADMIN_EMAILS=you@example.com to apps/api/.env yourself.');
+    }
+    // Next.js sets NODE_ENV itself. Copied to a host along with the rest, "development" would break the website.
+    env = env.replace(/^[ \t]*NODE_ENV[ \t]*=/gm, '# $&');
+    writeFileSync(ENV_FILE, env);
 
-  const url = `https://${ref}.supabase.co`;
-  const sameProject = getEnv('SUPABASE_URL').startsWith(url);
-  let overview = sameProject ? await connect(url, getEnv('SUPABASE_SECRET_KEY')) : null;
-  if (!overview) {
-    const key = await getSecretKey(ref);
-    overview = await connect(url, key);
-    if (!overview) throw new Stop('The project refused its own secret key. Wait a minute and run pnpm db:setup again.');
-    setEnv('SUPABASE_URL', url);
-    setEnv('SUPABASE_SECRET_KEY', key);
+    const { rows } = await client.query('select (select count(*) from users) as users, (select count(*) from files where ready) as files');
+    say(`\nConnected. The database has ${rows[0].users} users and ${rows[0].files} files.`);
+    say('Start the server with pnpm api (stop it first if it’s running). Then open:');
+    say('  Website     http://localhost:3000');
+    say('  Dashboard   http://localhost:3000/admin');
+    say('Is the website on Vercel? Import apps/api/.env there too, under Environment Variables, and redeploy.');
+  } finally {
+    await client.end();
   }
-  if (!getEnv('JWT_SECRET')) setEnv('JWT_SECRET', randomBytes(48).toString('base64'));
-  if (!getEnv('ADMIN_EMAILS')) {
-    const email = await ask('Your email address. It gets the codes that open the dashboard: ');
-    if (/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(email)) setEnv('ADMIN_EMAILS', email.toLowerCase());
-    else say('That isn’t an email address. Add ADMIN_EMAILS=you@example.com to apps/api/.env yourself.');
-  }
-  // Next.js sets NODE_ENV itself. Copied to a host along with the rest, "development" would break the website.
-  env = env.replace(/^[ \t]*NODE_ENV[ \t]*=/gm, '# $&');
-  writeFileSync(ENV_FILE, env);
-
-  say(`\nConnected. The database has ${overview.users} users and ${overview.files} files.`);
-  say('Start the server with pnpm api (stop it first if it’s running). Then open:');
-  say('  Website     http://localhost:3000');
-  say('  Dashboard   http://localhost:3000/admin');
 }
 
 main().catch((error) => {

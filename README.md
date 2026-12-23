@@ -1,8 +1,8 @@
 # khairibo
 
-A personal workspace app — files, notes, an AI assistant, and a calculator in one place. Built as an Expo (React Native) mobile app backed by a Next.js API and Supabase (Postgres + Storage). The same server also holds the app's website, where people download the APK, and an admin dashboard to control the app and its users.
+A personal workspace app — files, notes, an AI assistant, and a calculator in one place. Built as an Expo (React Native) mobile app backed by a Next.js API and a PostgreSQL database. The same server also holds the app's website, where people download the APK, and an admin dashboard to control the app and its users.
 
-> **Status:** active development. Auth, files, notes, the AI assistant, weather, and analytics are wired to a real backend and database — no mock data. Document scanning is real OCR text-extraction (not edge-detection/perspective correction — see [Known limitations](#known-limitations)), and Google Drive integration has its database schema in place but no working sync yet.
+> **Status:** active development. Auth, files, notes, the AI assistant, weather, and analytics are wired to a real backend and database — no mock data. Document scanning is real OCR text-extraction (not edge-detection/perspective correction — see [Known limitations](#known-limitations)), and Google Drive integration is planned, not built.
 
 ![khairibo app preview — sign-in, Touch ID, email verification, home, calculator, files, and AI chat screens](docs/screenshots/app-preview.png)
 
@@ -44,10 +44,10 @@ A personal workspace app — files, notes, an AI assistant, and a calculator in 
 - A real in-app viewer — photos render inline, videos and audio play with native controls, not just a share-sheet hand-off.
 - Record audio notes with the device microphone.
 - "Scan" captures a photo and runs it through OCR (Claude vision, or an OpenRouter model that accepts images) for real text extraction.
-- Folders, favorites, search, and soft-delete.
+- Folders, favorites, and search.
 
 **Notes, Calculator, AI Assistant**
-- Rich note-taking with attachments.
+- Notes you can search, pin, and archive.
 - A fully functional calculator.
 - A streaming AI chat assistant, backed by a pluggable provider (Anthropic, OpenRouter, or a self-hosted OpenAI-compatible gateway).
 
@@ -71,9 +71,9 @@ A personal workspace app — files, notes, an AI assistant, and a calculator in 
 |---|---|
 | Mobile | [Expo](https://expo.dev) (SDK 57) / React Native, Expo Router, React Query, Zustand |
 | Backend | [Next.js](https://nextjs.org) (App Router, Route Handlers) |
-| Database, Auth & Storage | [Supabase](https://supabase.com) (PostgreSQL, Auth, Storage, RLS) |
+| Database | [PostgreSQL](https://www.postgresql.org), for example a free one at [Aiven](https://aiven.io/free-postgresql-database). It also holds the uploaded files |
 | Validation | [Zod](https://zod.dev) — one shared schema package used by both the API and the mobile client |
-| Auth | Custom passwordless email-code flow + JWT (`jose`) — not Supabase Auth sessions |
+| Auth | Custom passwordless email-code flow + JWT (`jose`) |
 | AI | Anthropic Claude / OpenRouter / self-hosted OpenAI-compatible gateway (pluggable) |
 | Email | Nodemailer (SMTP) or Resend |
 | Rate limiting & caching | Upstash Redis |
@@ -81,33 +81,34 @@ A personal workspace app — files, notes, an AI assistant, and a calculator in 
 
 ## Architecture
 
-Khairibo uses Supabase as its only database and backend storage platform:
+One PostgreSQL database holds everything:
 
 ```text
 Expo mobile app
   │ HTTPS + application JWT
   ▼
 Next.js API (/api)
-  │ server-side Supabase client
+  │ SQL over TLS
   ▼
-Supabase
-  ├── PostgreSQL (application data)
-  ├── Auth (auth.users)
-  ├── Storage (private files and thumbnails buckets)
-  └── Row Level Security
+PostgreSQL
+  ├── users, sessions, codes        who has an account and is signed in
+  ├── folders, files, file_parts    files and what is in them
+  ├── notes
+  ├── conversations, messages       the assistant
+  ├── activity                      for the home screen
+  └── app_settings, admin_log       the dashboard
 ```
 
-The mobile app never receives the Supabase server key. It communicates with
+The mobile app never receives the database's address or password. It talks to
 the Next.js API, which verifies the application JWT with `requireUser()` and
-performs explicit ownership checks before reading or mutating user data.
+asks the database only for rows that belong to that user.
 
-Supabase PostgreSQL stores `profiles`, `folders`, `files`, `file_versions`,
-`notes`, `note_attachments`, `ai_conversations`, `ai_messages`,
-`ai_attachments`, `ocr_results`, `favorites`, `trash`, `integrations`,
-`google_drive_accounts`, and `activity_logs`. `profiles.user_id` references
-`auth.users(id)`. `app_settings` holds what the owner sets in the dashboard and
-`admin_log` what was changed there and by whom. Supabase Storage provides the
-private `files` and `thumbnails` buckets.
+Uploaded files are stored in parts of 2 MB. The app sends each part on its own,
+so a lost connection costs one part instead of the whole upload. To open a file
+it asks for a link, which works for an hour.
+
+The tables are described in [`apps/api/database`](apps/api/database). To change
+one later, add a new file there: `pnpm db:setup` runs every file once.
 
 ## Monorepo structure
 
@@ -123,11 +124,11 @@ khairibo/
 │       ├── app/page.tsx  # The website
 │       ├── app/admin/    # The admin dashboard
 │       ├── app/api/      # Route handlers (REST-ish JSON API)
+│       ├── database/     # The tables, as SQL files
 │       ├── public/       # khairibo.apk, the file the website offers
 │       ├── scripts/      # pnpm db:setup
-│       ├── lib/           # Auth, email, rate limiting, Supabase admin client
-│       └── providers/     # AI and Supabase Storage providers
-├── supabase/              # Supabase schema migrations and local CLI config
+│       ├── lib/          # Database, auth, email, limits, files
+│       └── providers/    # AI providers
 └── packages/
     └── shared/            # Zod schemas + types shared by both apps
 ```
@@ -136,7 +137,7 @@ khairibo/
 
 - [Node.js](https://nodejs.org) 20+
 - [pnpm](https://pnpm.io) 9+ (`corepack enable` is the easiest way to get it)
-- A [Supabase](https://supabase.com) account (free tier is enough)
+- A PostgreSQL database. The [free plan at Aiven](https://aiven.io/free-postgresql-database) is enough
 - The [Expo Go](https://expo.dev/go) app on your phone, or an Android/iOS simulator, to run the mobile app
 - API keys for whichever optional integrations you want working (AI provider, OpenWeather, SMTP) — the app runs without them, those features just return a clear "not configured" error instead of the account not working at all
 
@@ -159,31 +160,25 @@ cp apps/api/.env.example apps/api/.env
 cp apps/mobile/.env.example apps/mobile/.env
 ```
 
-Leave the Supabase values, `JWT_SECRET` and `ADMIN_EMAILS` in `apps/api/.env` empty: the next step fills them in. Everything else (AI provider, email, weather) is optional and degrades gracefully. See [Environment variables](#environment-variables) for the full reference.
+Leave the database values, `JWT_SECRET` and `ADMIN_EMAILS` in `apps/api/.env` empty: the next step fills them in. Everything else (AI provider, email, weather) is optional and degrades gracefully. See [Environment variables](#environment-variables) for the full reference.
 
 ### 3. Set up the database
+
+Create a PostgreSQL database, for example in the [Aiven console](https://console.aiven.io). When it says **Running**, copy its **Service URI** and run:
 
 ```bash
 pnpm db:setup
 ```
 
-It asks for a Supabase [access token](https://supabase.com/dashboard/account/tokens), which it doesn't save, and then:
+It asks for that address and then:
 
-1. finds the project in `apps/api/.env`, or lets you choose or create one, and wakes it if it's paused;
-2. runs the files in [`supabase/migrations`](supabase/migrations) that the project doesn't have yet;
-3. writes the project's address, a server key, `JWT_SECRET` and `ADMIN_EMAILS` into `apps/api/.env`. A value it replaces is kept as a comment. Other lines stay as they are, except `NODE_ENV`: it becomes a comment too, because Next.js sets it itself.
+1. connects, and keeps the certificate of the database's host, so the server can check every time that it talks to the right one;
+2. runs the files in [`apps/api/database`](apps/api/database) that the database doesn't have yet;
+3. writes `DATABASE_URL`, `DATABASE_CA`, `JWT_SECRET` and `ADMIN_EMAILS` into `apps/api/.env`. Other lines stay as they are, except `NODE_ENV`: it becomes a comment, because Next.js sets it itself.
 
-Run it again after pulling new migrations. What is already there stays as it is.
+Run it again after pulling new files for the database, or when its password has changed. What is already there stays as it is.
 
-<details>
-<summary>By hand instead</summary>
-
-1. Create a project at [supabase.com](https://supabase.com/dashboard).
-2. Open its SQL editor and run the contents of each file in [`supabase/migrations`](supabase/migrations), in order.
-3. Under **Settings → API Keys**, copy a secret key (not the publishable key) into `SUPABASE_SECRET_KEY`, and the project's URL into `SUPABASE_URL`. The API needs the elevated key because it enforces authorization in application code, while RLS remains defense in depth.
-4. Fill in `JWT_SECRET` with a long random value and `ADMIN_EMAILS` with your address.
-
-</details>
+> **“Maximum 10 queries allowed per execution”?** That is the limit of the query editor on Aiven's website. Nothing has to be pasted there: `pnpm db:setup` creates all tables.
 
 ### 4. Run the server
 
@@ -207,7 +202,7 @@ pnpm mobile
 
 Scan the QR code with Expo Go (Android) or the Camera app (iOS), or press `a` / `i` in the terminal for an emulator/simulator.
 
-> **“The server can’t reach its database”?** Supabase [pauses free projects](https://supabase.com/docs/guides/platform/free-project-pausing) after a week without use. Run `pnpm db:setup` to wake it, or open the [dashboard](https://supabase.com/dashboard), choose the project and press **Resume project**. This works for up to [one year](https://supabase.com/docs/guides/troubleshooting/restore-project-after-90-days-pause) after the pause.
+> **“The server can’t reach its database”?** Aiven switches a free database off when nobody has used it for a while. Open the [console](https://console.aiven.io), choose the database and press **Power on**. Nothing in it is lost.
 
 > **Testing on a physical device?** Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to your computer's **LAN IP**, not `localhost` — on a real device, `localhost` refers to the phone itself, which has nothing listening on port 3000. Find your IP with `ipconfig` (Windows) or `ifconfig`/`ip addr` (macOS/Linux), and make sure your phone and computer are on the same Wi-Fi network. Restart `pnpm mobile` after changing it (`EXPO_PUBLIC_*` variables are baked in at bundle time).
 
@@ -226,7 +221,7 @@ Open `/admin` and sign in with an address from `ADMIN_EMAILS` and the code sent 
 | Overview | See users, storage and questions to the assistant, with the last 30 days |
 | Users | Search, change someone's storage limit, sign them out everywhere, block them, delete the account |
 | App control | Close sign-ups, turn on maintenance mode, switch the assistant and Scan on or off, show an announcement in the app, set limits and the contact address |
-| Database | See the tables and open them in Supabase |
+| Database | See the tables and how much room they take |
 | History | See every change made in the dashboard |
 
 It shows counts and dates, never the names or contents of people's files, notes and chats. The app asks `GET /api/app` when it opens and every minute after that, so a change needs no new version. The server enforces every switch as well, also for older versions of the app.
@@ -244,6 +239,8 @@ The server runs on [Vercel](https://vercel.com) as it is. The app then also work
 
 From then on, every push to `main` updates the website.
 
+[`apps/api/vercel.json`](apps/api/vercel.json) makes the server run in Frankfurt, because every request asks the database something and that is quick only when both are close together. Is your database outside Europe? Put the nearest [region](https://vercel.com/docs/regions) there.
+
 ## Environment variables
 
 Full, commented references live in [`apps/api/.env.example`](apps/api/.env.example) and [`apps/mobile/.env.example`](apps/mobile/.env.example) — that's the source of truth. Summary:
@@ -252,7 +249,8 @@ Full, commented references live in [`apps/api/.env.example`](apps/api/.env.examp
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server-side Supabase PostgreSQL, Auth, and Storage access |
+| `DATABASE_URL` | Yes | The address of the PostgreSQL database, with its password |
+| `DATABASE_CA` | Recommended | The certificate of the database's host as base64. With it, the server checks that it talks to the right database. `pnpm db:setup` fills it in |
 | `JWT_SECRET` | Yes | Signs this app's own session tokens |
 | `ADMIN_EMAILS` | For the dashboard | Who may open `/admin`; several addresses are separated by commas |
 | `AI_PROVIDER` + one of `ANTHROPIC_API_KEY` / `OPENROUTER_API_KEY` / `OMNIROUTE_*` | For AI chat | Picks and configures the AI backend |
@@ -277,19 +275,21 @@ Run from the repo root:
 | `pnpm mobile` | Start the Expo dev server |
 | `pnpm mobile:web` / `pnpm mobile:android` / `pnpm mobile:ios` | Start on a specific platform |
 | `pnpm api` | Start the server: API, website and dashboard |
-| `pnpm db:setup` | Wake or create the database, run missing migrations, connect the server to it |
+| `pnpm db:setup` | Connect the server to its database and create the tables that are missing |
 | `pnpm lint` | Lint every package in the workspace |
 
 ## API reference
 
-All routes are under `apps/api/app/api/`, mounted at `/api/*`. Every route that isn't `auth/*`, `app` or `health` requires a `Bearer` access token.
+All routes are under `apps/api/app/api/`, mounted at `/api/*`. Every route that isn't `auth/*`, `app` or `health` requires a `Bearer` access token, except a file's `/content`, which takes the token in its link.
 
 | Route | Purpose |
 |---|---|
 | `POST /api/auth/register`, `/login` | Request a sign-in code (idempotent — creates the account if it doesn't exist) |
 | `POST /api/auth/verify-email` | Redeem a code for an access + refresh token pair |
 | `POST /api/auth/refresh`, `/logout` | Session management |
-| `GET/POST /api/files`, `/api/files/[id]`, `/upload-url`, `/signed-url` | File CRUD and direct-to-storage uploads |
+| `POST /api/files/uploads`, then `PUT …/uploads/[id]/[part]` for each part, then `POST /api/files` | Upload a file. `DELETE …/uploads/[id]` gives up |
+| `GET /api/files`, `GET/PATCH/DELETE /api/files/[id]` | List, search, read, rename, move, delete |
+| `GET /api/files/[id]/signed-url` | A link to `/api/files/[id]/content` that works for an hour |
 | `GET/POST /api/folders`, `/api/folders/[id]` | Folder CRUD |
 | `GET/POST /api/notes`, `/api/notes/[id]` | Note CRUD |
 | `POST /api/ocr/process` | Run OCR on an uploaded image |
@@ -308,19 +308,19 @@ This repository is audited to be safe to publish publicly:
 - No `.env` file, API key, database password, or connection string is tracked by git, in the current tree **or** anywhere in git history.
 - All secrets are read from environment variables at runtime (`process.env.*`) — there are no hardcoded fallback credentials anywhere in the source.
 - `.gitignore` blocks every `.env*` variant (except `.env.example`, which contains placeholders only) plus common credential file types (`*.pem`, `*.key`, `*.crt`, mobile signing files).
-- `apps/api/supabase/config.toml` (the Supabase CLI's local config) uses `env(...)` references for anything sensitive, as generated by `supabase init` — it holds no real values.
 
 If you fork or clone this repo and configure it with real credentials, remember:
 - Never commit your `.env` files.
-- If a real secret is *ever* accidentally committed, removing it in a later commit **does not undo the exposure** — it's still visible in git history to anyone who cloned the repo before, and to anyone who digs through history after. Rotate/revoke the credential immediately at its source (Supabase, your email provider, your AI provider, etc.), then remove it from history if the repo is or was public.
-- Treat the Supabase `service_role` key like a root password — it bypasses Row Level Security entirely and belongs only in `apps/api/.env`, never in the mobile app or any client-exposed code.
+- If a real secret is *ever* accidentally committed, removing it in a later commit **does not undo the exposure** — it's still visible in git history to anyone who cloned the repo before, and to anyone who digs through history after. Rotate/revoke the credential immediately at its source (your database host, your email provider, your AI provider, etc.), then remove it from history if the repo is or was public.
+- Treat `DATABASE_URL` like a root password: whoever has it can read and change everything. It belongs only in `apps/api/.env` and in your host's settings, never in the mobile app or any client-exposed code.
 
 ## Known limitations
 
 Documented honestly rather than left for you to discover:
 
 - **Document "scanning"** captures a photo and runs OCR text extraction on it (Claude vision, or an OpenRouter model that accepts images) — there's no page-edge detection or perspective correction. Expo has no built-in document scanner, and the real community options require a custom native build (EAS dev client), not Expo Go.
-- **Google Drive integration** has its database schema in place (`integrations`, `google_drive_accounts` tables) but no OAuth flow or sync logic implemented yet.
+- **Google Drive integration** isn't built yet; only the names of its settings are reserved.
+- **Files are kept in the database.** That needs no second service, but it suits a small group of people. Aiven's free plan has 1 GB, so the standard limits are 100 MB for each new user and 500 MB for everyone together. Both can be changed under **App control**.
 - **In-app file preview** supports images, video, and audio. Other file types (PDFs, spreadsheets, etc.) fall back to "open with another app" rather than an in-app renderer.
 - The AI provider registry currently implements Anthropic, OpenRouter, and a self-hosted OpenAI-compatible gateway ("OmniRoute"); OpenAI and Gemini are placeholders for future work.
 

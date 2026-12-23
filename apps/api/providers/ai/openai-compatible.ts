@@ -117,7 +117,7 @@ export class OpenAICompatibleProvider implements AIProvider {
     return this.answer(this.buildMessages(input));
   }
 
-  /** Needs a model that accepts images. */
+  /** Needs a model that accepts images. Takes a link or a data: URL. */
   async readImage(imageUrl: string): Promise<string> {
     const text = await this.answer([
       {

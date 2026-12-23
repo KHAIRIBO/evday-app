@@ -18,15 +18,14 @@ export function StorageMeter({ used, limit }: { used: number; limit: number }) {
 const DAY = 24 * 3600_000;
 
 /** "5 min ago", "3 days ago", then the date. Counted in elapsed time, so it is right in every time zone. */
-export function ago(iso: string | null, now = Date.now()): string {
-  if (!iso) return 'Never';
-  const passed = now - Date.parse(iso);
+export function ago(date: Date, now = Date.now()): string {
+  const passed = now - date.getTime();
   if (passed < 60_000) return 'just now';
   if (passed < 3600_000) return `${Math.floor(passed / 60_000)} min ago`;
   if (passed < DAY) return `${Math.floor(passed / 3600_000)} h ago`;
   const days = Math.floor(passed / DAY);
   if (days < 30) return days === 1 ? '1 day ago' : `${days} days ago`;
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;

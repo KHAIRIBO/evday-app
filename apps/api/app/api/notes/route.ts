@@ -3,45 +3,27 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { logActivity } from '@/lib/activity';
 import { requireUser } from '@/lib/auth';
+import { sql } from '@/lib/db';
 import { errorResponse, validationError } from '@/lib/errors';
-import { getProfileId } from '@/lib/profile';
-import { admin } from '@/lib/supabase-admin';
-
-function toRecord(row: Record<string, unknown>) {
-  return NoteRecord.parse({
-    id: row.id,
-    title: row.title,
-    content: row.content,
-    folderId: row.folder_id,
-    isPinned: row.is_pinned,
-    isArchived: row.is_archived,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  });
-}
+import { assertOwnsFolder } from '@/lib/folders';
+import { cursorOf, pageSize, readCursor, toRecord } from '@/lib/records';
 
 export async function GET(req: NextRequest) {
   try {
     const user = await requireUser(req);
-    const profileId = await getProfileId(user.id);
-    const cursor = req.nextUrl.searchParams.get('cursor');
-    const limit = Number(req.nextUrl.searchParams.get('limit') ?? 30);
+    const limit = pageSize(req.nextUrl.searchParams.get('limit'), 30);
+    const after = readCursor(req.nextUrl.searchParams.get('cursor'));
 
-    let q = admin
-      .from('notes')
-      .select('*')
-      .eq('user_id', profileId)
-      .eq('is_archived', false)
-      .order('updated_at', { ascending: false })
-      .limit(limit);
-    if (cursor) q = q.lt('updated_at', cursor);
+    const notes = await sql<{ id: string; updatedAt: Date }>`
+      select * from notes
+      where user_id = ${user.id} and not is_archived
+        and (${after.time}::timestamptz is null or (updated_at, id) < (${after.time}::timestamptz, ${after.id}::uuid))
+      order by updated_at desc, id desc limit ${limit}`;
 
-    const { data, error } = await q;
-    if (error) throw error;
-
+    const last = notes.at(-1);
     return NextResponse.json({
-      data: data.map(toRecord),
-      nextCursor: data.length === limit ? data[data.length - 1].updated_at : null,
+      data: notes.map((note) => toRecord(NoteRecord, note)),
+      nextCursor: last && notes.length === limit ? cursorOf(last.updatedAt, last.id) : null,
     });
   } catch (error) {
     return errorResponse(error);
@@ -51,24 +33,15 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireUser(req);
-    const profileId = await getProfileId(user.id);
     const parsed = CreateNoteInput.safeParse(await req.json());
     if (!parsed.success) return validationError(parsed.error);
+    const { title, content = null, folderId = null } = parsed.data;
+    await assertOwnsFolder(user.id, folderId);
 
-    const { data, error } = await admin
-      .from('notes')
-      .insert({
-        user_id: profileId,
-        title: parsed.data.title,
-        content: parsed.data.content ?? null,
-        folder_id: parsed.data.folderId ?? null,
-      })
-      .select()
-      .single();
-    if (error) throw error;
-
-    await logActivity(profileId, 'note_created', 'note', data.id);
-    return NextResponse.json({ data: toRecord(data) }, { status: 201 });
+    const [note] = await sql<{ id: string }>`
+      insert into notes (user_id, title, content, folder_id) values (${user.id}, ${title}, ${content}, ${folderId}) returning *`;
+    await logActivity(user.id, 'note_created', 'note', note.id);
+    return NextResponse.json({ data: toRecord(NoteRecord, note) }, { status: 201 });
   } catch (error) {
     return errorResponse(error);
   }

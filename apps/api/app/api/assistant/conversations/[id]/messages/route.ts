@@ -4,49 +4,23 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logActivity } from '@/lib/activity';
 import { assertOwnsConversation, gatherContext, recentHistory, withPersistence } from '@/lib/assistant';
 import { requireUser } from '@/lib/auth';
+import { sql } from '@/lib/db';
 import { ApiError, errorResponse, validationError } from '@/lib/errors';
 import { assertMayAsk } from '@/lib/limits';
-import { getProfileId } from '@/lib/profile';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { admin } from '@/lib/supabase-admin';
+import { toRecord } from '@/lib/records';
 import { getAIProvider } from '@/providers/ai';
-
-// architecture.md suggests `export const runtime = 'edge'` here for
-// token-by-token streaming, but @anthropic-ai/sdk isn't actually
-// edge-compatible — its credentials module touches node:fs/node:path,
-// which fails the edge bundle outright. Streaming works identically on
-// the Node.js runtime (default here); the only thing lost is edge's
-// lower cold-start latency, not any functionality. lib/auth.ts still
-// stays free of node:crypto regardless, in case a future edge-safe
-// provider makes it worth revisiting.
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(req: NextRequest, { params }: Params) {
   try {
     const user = await requireUser(req);
-    const profileId = await getProfileId(user.id);
     const { id: conversationId } = await params;
-    await assertOwnsConversation(profileId, conversationId);
+    await assertOwnsConversation(user.id, conversationId);
 
-    const { data, error } = await admin
-      .from('ai_messages')
-      .select('*')
-      .eq('conversation_id', conversationId)
-      .order('created_at', { ascending: true });
-    if (error) throw error;
-
-    return NextResponse.json({
-      data: data.map((row) =>
-        MessageRecord.parse({
-          id: row.id,
-          conversationId: row.conversation_id,
-          role: row.role,
-          content: row.content,
-          createdAt: row.created_at,
-        }),
-      ),
-    });
+    const rows = await sql`select * from messages where conversation_id = ${conversationId} order by created_at`;
+    return NextResponse.json({ data: rows.map((row) => toRecord(MessageRecord, row)) });
   } catch (error) {
     return errorResponse(error);
   }
@@ -55,42 +29,32 @@ export async function GET(req: NextRequest, { params }: Params) {
 export async function POST(req: NextRequest, { params }: Params) {
   try {
     const user = await requireUser(req);
-    const profileId = await getProfileId(user.id);
     const { id: conversationId } = await params;
-    await assertOwnsConversation(profileId, conversationId);
+    await assertOwnsConversation(user.id, conversationId);
 
     const parsed = SendMessageInput.safeParse(await req.json());
     if (!parsed.success) return validationError(parsed.error);
     const { message, attachments } = parsed.data;
 
-    await assertMayAsk(profileId);
-    const allowed = await checkRateLimit(profileId, 'assistant');
+    await assertMayAsk(user.id);
+    const allowed = await checkRateLimit(user.id, 'assistant');
     if (!allowed) throw new ApiError(429, 'RATE_LIMITED', 'Assistant rate limit exceeded — try again later');
 
     // Read before storing the new question, which is sent separately.
     const history = await recentHistory(conversationId);
+    await sql`insert into messages (conversation_id, user_id, role, content) values (${conversationId}, ${user.id}, 'user', ${message})`;
 
-    const { error: insertErr } = await admin
-      .from('ai_messages')
-      .insert({ conversation_id: conversationId, role: 'user', content: message });
-    if (insertErr) throw new ApiError(500, 'DB_ERROR', insertErr.message);
-
-    const context = await gatherContext(profileId, attachments);
+    const context = await gatherContext(user.id, attachments);
     const provider = getAIProvider();
     const rawStream = await provider.stream({ message, context, history });
 
     const stream = withPersistence(rawStream, async (fullText) => {
       if (!fullText) return; // failed before the first word — nothing to keep
-      await admin.from('ai_messages').insert({ conversation_id: conversationId, role: 'assistant', content: fullText });
-      await admin
-        .from('ai_conversations')
-        .update({
-          updated_at: new Date().toISOString(),
-          // Named after its first question, so past chats can be told apart.
-          ...(history.length === 0 ? { title: message.slice(0, 80) } : {}),
-        })
-        .eq('id', conversationId);
-      await logActivity(profileId, 'assistant_reply', 'assistant', conversationId);
+      await sql`insert into messages (conversation_id, user_id, role, content) values (${conversationId}, ${user.id}, 'assistant', ${fullText})`;
+      // Named after its first question, so past chats can be told apart.
+      const title = history.length === 0 ? message.slice(0, 80) : null;
+      await sql`update conversations set updated_at = now(), title = coalesce(${title}, title) where id = ${conversationId}`;
+      await logActivity(user.id, 'assistant_reply', 'assistant', conversationId);
     });
 
     return new Response(stream, {

@@ -7,31 +7,30 @@ export class ApiError extends Error {
   }
 }
 
-/** supabase-js reports getting no answer at all as an ordinary error ending in this text. */
-export function isDatabaseUnreachable(error: unknown) {
-  // A plain TypeError comes from one of our own fetch calls, not from the database.
-  return !(error instanceof TypeError) && /fetch failed$/.test((error as { message?: string } | null)?.message ?? '');
+// For the person using the app. The owner finds what to do about it in the dashboard, also without being signed in.
+const OWNER = 'If this is your app, open its dashboard to see what to do.';
+const TROUBLE = {
+  unreachable: ['DB_UNREACHABLE', `The server can’t reach its database. ${OWNER}`],
+  refused: ['DB_REFUSED', `The database doesn’t let the server in. ${OWNER}`],
+  outdated: ['DB_OUTDATED', `The database isn’t set up yet. ${OWNER}`],
+  full: ['DB_FULL', 'The app’s storage is full, so nothing new can be saved right now.'],
+  busy: ['DB_BUSY', 'Too many people are using the app right now. Try again in a moment.'],
+} as const;
+
+/** The database can't do its work, for a reason the owner can fix. */
+export class DatabaseTrouble extends ApiError {
+  constructor(public kind: keyof typeof TROUBLE, public reason: string) {
+    super(503, TROUBLE[kind][0], TROUBLE[kind][1]);
+  }
 }
 
 export function errorResponse(error: unknown) {
-  if (isDatabaseUnreachable(error)) {
-    console.error(
-      '[db] No answer from Supabase. Free projects are paused after a week without use: open https://supabase.com/dashboard, ' +
-        'choose the project and press "Resume project". If it is running, check SUPABASE_URL in apps/api/.env.',
-    );
-    return NextResponse.json(
-      {
-        error: {
-          code: 'DB_UNREACHABLE',
-          message: 'The server can’t reach its database. Check in Supabase that the project isn’t paused.',
-        },
-      },
-      { status: 503 },
-    );
-  }
+  if (error instanceof DatabaseTrouble) console.error(`[db] ${error.kind}: ${error.reason}`);
   if (error instanceof ApiError) {
     return NextResponse.json({ error: { code: error.code, message: error.message } }, { status: error.status });
   }
+  // An id in the address that isn't one, so there is nothing with that id.
+  if ((error as { code?: unknown } | null)?.code === '22P02') return NextResponse.json({ error: { code: 'NOT_FOUND' } }, { status: 404 });
   console.error(error);
   return NextResponse.json({ error: { code: 'INTERNAL' } }, { status: 500 });
 }
