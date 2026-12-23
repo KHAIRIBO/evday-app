@@ -22,6 +22,7 @@ A personal workspace app — files, notes, an AI assistant, and a calculator in 
   - [5. Run the mobile app](#5-run-the-mobile-app)
 - [Website](#website)
 - [Admin dashboard](#admin-dashboard)
+- [Put it online](#put-it-online)
 - [Environment variables](#environment-variables)
 - [Available scripts](#available-scripts)
 - [API reference](#api-reference)
@@ -170,7 +171,7 @@ It asks for a Supabase [access token](https://supabase.com/dashboard/account/tok
 
 1. finds the project in `apps/api/.env`, or lets you choose or create one, and wakes it if it's paused;
 2. runs the files in [`supabase/migrations`](supabase/migrations) that the project doesn't have yet;
-3. writes the project's address, a server key, `JWT_SECRET` and `ADMIN_EMAILS` into `apps/api/.env`. Other lines stay as they are, and a value it replaces is kept as a comment.
+3. writes the project's address, a server key, `JWT_SECRET` and `ADMIN_EMAILS` into `apps/api/.env`. A value it replaces is kept as a comment. Other lines stay as they are, except `NODE_ENV`: it becomes a comment too, because Next.js sets it itself.
 
 Run it again after pulling new migrations. What is already there stays as it is.
 
@@ -229,6 +230,19 @@ Open `/admin` and sign in with an address from `ADMIN_EMAILS` and the code sent 
 | History | See every change made in the dashboard |
 
 It shows counts and dates, never the names or contents of people's files, notes and chats. The app asks `GET /api/app` when it opens and every minute after that, so a change needs no new version. The server enforces every switch as well, also for older versions of the app.
+
+## Put it online
+
+The server runs on [Vercel](https://vercel.com) as it is. The app then also works away from your Wi-Fi.
+
+1. Run `pnpm db:setup`, so that `apps/api/.env` is complete. Fill in `KP_SMTP_*` or `RESEND_API_KEY` as well: without one of them, an online server can't send sign-in codes.
+2. On Vercel, import this repository and set **Root Directory** to `apps/api`.
+3. Under **Environment Variables**, choose **Import .env**, pick `apps/api/.env` and save.
+4. Deploy. For a project that is already deployed, open **Deployments** and choose **Redeploy** in the menu of the newest one: settings only apply to new deployments.
+5. Open `/admin` on the new address. If a setting is missing, the page names it.
+6. The app has the server's address built in. Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to the new `https://` address, build the APK again and replace `apps/api/public/khairibo.apk`.
+
+From then on, every push to `main` updates the website.
 
 ## Environment variables
 

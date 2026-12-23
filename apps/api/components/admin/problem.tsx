@@ -1,3 +1,5 @@
+import { Fragment } from 'react';
+
 import type { Problem } from '@/lib/admin/data';
 
 const ADMIN_FILE = 'supabase/migrations/20261223120000_admin.sql';
@@ -11,7 +13,13 @@ export function SettingsMissing({ names }: { names: string[] }) {
     <section className="problem">
       <h2>The server needs its settings</h2>
       <p>
-        Missing: <code>{names.join(', ')}</code>
+        Missing:{' '}
+        {names.map((name, i) => (
+          <Fragment key={name}>
+            {i > 0 && ', '}
+            <code>{name}</code>
+          </Fragment>
+        ))}
       </p>
       {onVercel() ? (
         <ol>
