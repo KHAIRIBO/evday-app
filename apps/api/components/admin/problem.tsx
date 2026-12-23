@@ -2,13 +2,44 @@ import type { Problem } from '@/lib/admin/data';
 
 const ADMIN_FILE = 'supabase/migrations/20261223120000_admin.sql';
 
+// Vercel sets this on its servers. There, the settings don't come from apps/api/.env.
+const onVercel = () => Boolean(process.env.VERCEL);
+
+/** Shown instead of the sign-in form when the server lacks settings nobody can sign in without. */
+export function SettingsMissing({ names }: { names: string[] }) {
+  return (
+    <section className="problem">
+      <h2>The server needs its settings</h2>
+      <p>
+        Missing: <code>{names.join(', ')}</code>
+      </p>
+      {onVercel() ? (
+        <ol>
+          <li>
+            On your computer, run <code>pnpm db:setup</code> in the project folder. It completes the file <code>apps/api/.env</code>.
+          </li>
+          <li>On Vercel, open this project, then Environment Variables. Choose “Import .env”, pick that file and save.</li>
+          <li>Open Deployments and choose Redeploy in the menu of the newest one. Settings only apply to new deployments.</li>
+        </ol>
+      ) : (
+        <ol>
+          <li>
+            Stop the server and run <code>pnpm db:setup</code> in the project folder. It connects the database and asks for your email address.
+          </li>
+          <li>Start the server again.</li>
+        </ol>
+      )}
+    </section>
+  );
+}
+
 /** Shown in place of a page's numbers when the database can't give them: what is wrong and what to do. */
 export function DatabaseProblem({ problem }: { problem: Problem }) {
   if (problem.kind === 'unreachable') {
     return (
       <section className="problem">
         <h2>The database isn’t connected</h2>
-        <p>The server can’t reach the Supabase project in apps/api/.env. A free project is paused after a week without use, and that is the usual reason.</p>
+        <p>The server can’t reach its Supabase project. A free project is paused after a week without use, and that is the usual reason.</p>
         <ol>
           <li>
             Open{' '}
@@ -22,6 +53,7 @@ export function DatabaseProblem({ problem }: { problem: Problem }) {
         </ol>
         <p>
           No project there any more? Run <code>pnpm db:setup</code> in the project folder. It creates one and connects it.
+          {onVercel() && ' Then import apps/api/.env on Vercel again and redeploy.'}
         </p>
       </section>
     );

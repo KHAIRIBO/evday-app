@@ -15,6 +15,17 @@ export function adminEmails(): string[] {
     .filter(Boolean);
 }
 
+/** The settings nobody can sign in without. */
+export function missingSettings(): string[] {
+  const { SUPABASE_URL, SUPABASE_SECRET_KEY, SUPABASE_SERVICE_ROLE_KEY, JWT_SECRET } = process.env;
+  const missing: string[] = [];
+  if (!SUPABASE_URL) missing.push('SUPABASE_URL');
+  if (!SUPABASE_SECRET_KEY && !SUPABASE_SERVICE_ROLE_KEY) missing.push('SUPABASE_SECRET_KEY');
+  if (!JWT_SECRET) missing.push('JWT_SECRET');
+  if (!adminEmails().length) missing.push('ADMIN_EMAILS');
+  return missing;
+}
+
 /** Not the key the app's tokens are signed with, so a user's token can never pass for an admin's. */
 function key() {
   const secret = process.env.JWT_SECRET;

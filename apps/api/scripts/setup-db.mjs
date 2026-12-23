@@ -303,6 +303,8 @@ async function main() {
     if (/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(email)) setEnv('ADMIN_EMAILS', email.toLowerCase());
     else say('That isn’t an email address. Add ADMIN_EMAILS=you@example.com to apps/api/.env yourself.');
   }
+  // Next.js sets NODE_ENV itself. Copied to a host along with the rest, "development" would break the website.
+  env = env.replace(/^[ \t]*NODE_ENV[ \t]*=/gm, '# $&');
   writeFileSync(ENV_FILE, env);
 
   say(`\nConnected. The database has ${overview.users} users and ${overview.files} files.`);
