@@ -237,7 +237,7 @@ The server runs on [Vercel](https://vercel.com) as it is. The app then also work
 
 1. Run `pnpm db:setup`, so that `apps/api/.env` is complete. Fill in `KP_SMTP_*` or `RESEND_API_KEY` as well: without one of them, an online server can't send sign-in codes.
 2. On Vercel, import this repository and set **Root Directory** to `apps/api`.
-3. Under **Environment Variables**, choose **Import .env**, pick `apps/api/.env` and save.
+3. Under **Environment Variables**, press **Add New**, choose **Import .env**, pick `apps/api/.env` and save.
 4. Deploy. For a project that is already deployed, open **Deployments** and choose **Redeploy** in the menu of the newest one: settings only apply to new deployments.
 5. Open `/admin` on the new address. If a setting is missing, the page names it.
 6. The app has the server's address built in. Set `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` to the new `https://` address, build the APK again and replace `apps/api/public/khairibo.apk`.

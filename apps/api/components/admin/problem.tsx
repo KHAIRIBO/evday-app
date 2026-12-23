@@ -26,7 +26,7 @@ export function SettingsMissing({ names }: { names: string[] }) {
           <li>
             On your computer, run <code>pnpm db:setup</code> in the project folder. It completes the file <code>apps/api/.env</code>.
           </li>
-          <li>On Vercel, open this project, then Environment Variables. Choose “Import .env”, pick that file and save.</li>
+          <li>On Vercel, open this project, then Environment Variables. Press “Add New”, choose “Import .env”, pick that file and save.</li>
           <li>Open Deployments and choose Redeploy in the menu of the newest one. Settings only apply to new deployments.</li>
         </ol>
       ) : (
